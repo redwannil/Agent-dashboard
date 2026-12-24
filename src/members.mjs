@@ -6,48 +6,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './config.mjs';
 
-export const KINDS = ['code', 'research', 'write', 'errand'];
-
-// Skill 0-3 per kind of work. Starting guesses: override them in config.json.
-export const DEFAULT_MEMBERS = [
-  { id: 'claude-code', name: 'Claude Code', type: 'claude', pool: 'claude', skills: { plan: 3, code: 3, research: 2, write: 2, review: 3 } },
-  { id: 'codex', name: 'Codex', type: 'codex', pool: 'chatgpt', skills: { plan: 2, code: 3, research: 1, write: 1, review: 3 } },
-  { id: 'gemini', name: 'Gemini', type: 'antigravity', pool: 'gemini', skills: { plan: 2, code: 2, research: 3, write: 2, review: 2 } },
-  { id: 'duet', name: 'Claude Duet', type: 'cloud', pool: 'claude', skills: { research: 3, write: 3, errand: 2 } },
-  { id: 'dot', name: 'ChatGPT Dot', type: 'cloud', pool: 'chatgpt', skills: { research: 3, write: 2, errand: 3 } },
-  { id: 'muse', name: 'Muse', type: 'cloud', pool: 'muse', skills: { research: 1, write: 1, errand: 3 } },
-  { id: 'ollama', name: 'Ollama', type: 'ollama', pool: null, url: 'http://127.0.0.1:11434', skills: { research: 0, write: 1, review: 1 } },
-];
-
-export function buildMembers(config = {}) {
-  const out = new Map(DEFAULT_MEMBERS.map((m) => [m.id, m]));
-  for (const m of config.members || []) {
-    const base = out.get(m.id);
-    out.set(m.id, { pool: null, ...base, ...m, skills: { ...base?.skills, ...m.skills }, type: base?.type || 'command' });
-  }
-  return [...out.values()].filter((m) => m.enabled !== false);
-}
-
-const canEdit = (m) => ['claude', 'codex', 'antigravity'].includes(m.type) || m.canEdit === true;
-
-/** Picks who does a step. Returns { member, reason } or null. */
-export function choose(kind, members, { left = () => null, load = () => 0, exclude = [], notPools = [] } = {}) {
-  const scored = members.flatMap((m) => {
-    const skill = m.skills?.[kind] || 0;
-    if (!m.available || !skill || exclude.includes(m.id) || (kind === 'code' && !canEdit(m))) return [];
-    const remaining = m.pool ? left(m.pool) : 100;
-    if (remaining !== null && remaining <= 5) return [];
-    const same = m.pool && notPools.includes(m.pool);
-    return [{ m, remaining, same, score: skill * 10 + (remaining ?? 50) / 10 - load(m.id) * 6 - (same ? 15 : 0) }];
-  }).sort((a, b) => b.score - a.score || a.m.id.localeCompare(b.m.id));
-  if (!scored.length) return null;
-  const { m, remaining, same } = scored[0];
-  const why = [['', '勉強可以', '擅長', '最擅長'][m.skills[kind]] + { plan: '規劃', code: '寫程式', research: '查資料', write: '寫作', errand: '跑腿', review: '審查' }[kind]];
-  if (m.pool) why.push(remaining === null ? '用量未知' : `用量剩 ${Math.round(remaining)}%`); else why.push('不耗訂閱用量');
-  if (load(m.id)) why.push(`手上還有 ${load(m.id)} 件`);
-  if (kind === 'review' && notPools.length) why.push(same ? '沒有別家可以審，由同一家審' : '和做的人不同家');
-  return { member: m, reason: why.join('，') };
-}
+export { DEFAULT_MEMBERS, buildMembers, choose } from './plan.mjs';
 
 function kill(child) {
   if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']);

@@ -8,10 +8,12 @@ import { Store } from './store.mjs';
 import { hookToReport } from './hooks.mjs';
 import { handleMcp, externalReport } from './mcp.mjs';
 import { startProbes } from './probes.mjs';
-import { Usage, startCodexUsage, startAntigravityUsage } from './usage.mjs';
+import { Usage } from './usage.mjs';
+import { startCodexUsage, startAntigravityUsage } from './usage-read.mjs';
 import { Team, buildMembers } from './members.mjs';
 import { Missions } from './missions.mjs';
 import { GitHub, startGitHub } from './github.mjs';
+import { startHubLink } from './hublink.mjs';
 import { seedDemo, demoTeam } from './demo.mjs';
 
 const STATIC = {
@@ -200,7 +202,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     if (!demo) {
       startProbes(config.probes, store);
       if (github) startGitHub(github);
-      const check = () => team.check().then(() => missions.emit('change'));
+      const link = startHubLink({ team, store, usage });
+      const check = () => team.check().then(() => { missions.emit('change'); link.hello(); });
       check();
       setInterval(check, 5 * 60_000);
       if (config.expected.some((e) => ['codex', 'dot'].includes(e))) startCodexUsage(usage);

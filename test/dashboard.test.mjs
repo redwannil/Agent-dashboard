@@ -5,7 +5,8 @@ import { Store, HISTORY_MS } from '../src/store.mjs';
 import { hookToReport, slimHook, fromAntigravity } from '../src/hooks.mjs';
 import { runProbe } from '../src/probes.mjs';
 import { createServer } from '../src/server.mjs';
-import { Usage, claudeWindows, codexWindows, antigravityWindows, readCodexLimits } from '../src/usage.mjs';
+import { Usage, claudeWindows, codexWindows, antigravityWindows } from '../src/usage.mjs';
+import { readCodexLimits } from '../src/usage-read.mjs';
 import { withHooks, withoutHooks, withStatusLine, withoutStatusLine, withAntigravityHooks, withoutAntigravityHooks } from '../bin/install-hooks.mjs';
 
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)));
