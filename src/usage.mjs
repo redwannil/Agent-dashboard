@@ -70,6 +70,8 @@ export function claudeWindows(rateLimits) {
 
 /** What a cloud session of Claude Code sees of the plan (`unifiedWindows`), handed in by an agent: check everything. */
 export function cloudWindows(unified, now = Date.now()) {
+  if (typeof unified === 'string') { try { unified = JSON.parse(unified); } catch { return []; } } // some agents send it as text
+  unified = unified?.unifiedWindows ?? unified;
   return [['five_hour', 300], ['seven_day', 10_080]].flatMap(([key, minutes]) => {
     const w = unified?.[key];
     const resetsAt = num(w?.resetsAt) && w.resetsAt * 1000;
