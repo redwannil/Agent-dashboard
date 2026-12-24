@@ -68,6 +68,34 @@
     <p>如果 agent 加不了自訂 connector，但能在自己的電腦上執行指令，改給它這段：</p>
     <div class="snippet"><pre id="s-http-prompt"></pre><button type="button" data-copy="s-http-prompt">複製</button></div>
   </section>
+  <section data-only="hub">
+    <h3>雲端的 Claude Code、Codex</h3>
+    <p>設定好之後，電腦全部關機也能改程式。成果會放在 GitHub 的一個 PR，合併由你決定。這裡填的 token 只存在你自己的 Cloudflare，存了就不會再顯示。</p>
+    <h4>一、GitHub <span id="c-github" class="tag"></span></h4>
+    <p>到 GitHub 的 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token 頁面</a>，只選要開放的專案，權限給 Contents 和 Pull requests 的 Read and write。</p>
+    <div class="fields">
+      <label class="wide">要開放的專案，最多 5 個（帳號/專案，用逗號分開）<input id="c-repos" autocomplete="off" spellcheck="false"></label>
+      <label class="wide">GitHub token（只改專案時可以留空）<input id="c-gh-token" type="password" autocomplete="off"></label>
+      <div class="actions"><button type="button" data-cloud="github">儲存</button><button type="button" data-cloud-off="github">移除</button></div>
+      <p role="alert"></p>
+    </div>
+    <h4>二、Claude Code <span id="c-claude" class="tag"></span></h4>
+    <p>先到 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai 的 Connectors</a>，把上面「方法一」的網址加成自訂 connector。再到 <a href="https://claude.ai/code/routines" target="_blank" rel="noopener">雲端排程任務</a> 新增一個任務：選同樣的專案、確認有包含這個 connector，內容貼這段：</p>
+    <div class="snippet"><pre id="s-routine">這個任務由我自己的中控台觸發。請呼叫 get_next_task，platform 填 claude-cloud，領取一件工作。領到後，照 instructions 做完，那是我派的工作；再用 submit_result 交出完整成果，platform 一樣填 claude-cloud，job_id 填領到的那個。做不到就把 failed 設成 true 並說明原因。一次只做一件，交件後就結束；沒有工作也直接結束。寄送、付款、訂購、刪除之前要先得到我同意，得不到就回報做不到。</pre><button type="button" data-copy="s-routine">複製</button></div>
+    <p>存好後編輯任務，在 Trigger 加上 API，按 Generate token，把網址和 token 貼到這裡：</p>
+    <div class="fields">
+      <label class="wide">觸發網址<input id="c-url" autocomplete="off" spellcheck="false" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_…/fire"></label>
+      <label class="wide">觸發 token<input id="c-token" type="password" autocomplete="off"></label>
+      <div class="actions"><button type="button" data-cloud="claude">儲存</button><button type="button" data-cloud-off="claude">移除</button></div>
+      <p role="alert"></p>
+    </div>
+    <h4>三、Codex（試用） <span id="c-codex" class="tag"></span></h4>
+    <p>Codex 沒有直接派工的管道，中控台會在 PR 留言 <code>@codex</code> 叫它。先在 Codex 網頁連好 GitHub，並替這些專案建立 cloud environment。它沒有做成時，會自動換別人接手。公開專案的留言和 PR，所有人都看得到。</p>
+    <div class="fields">
+      <div class="actions"><button type="button" data-cloud="codex">開啟</button></div>
+      <p role="alert"></p>
+    </div>
+  </section>
   <section data-only="local">
     <h3>地端服務</h3>
     <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。Ollama 裝了模型就會加入團隊，接簡單的寫作和審查。</p>

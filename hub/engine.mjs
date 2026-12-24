@@ -6,7 +6,7 @@ import { choose, planPrompt, stepPrompt, reviewPrompt, fixPrompt, readPlan, read
 const MIN = 60_000;
 const MAX_ACTIVE = 5;
 const KEEP = 30;
-const TIME = { claim: 30 * MIN, cloud: 6 * 60 * MIN, device: 90 * MIN, gone: 10 * MIN };
+const TIME = { claim: 30 * MIN, cloud: 6 * 60 * MIN, device: 90 * MIN, gone: 10 * MIN, wake: 15 * MIN, woken: 2 * 60 * MIN };
 const WORK = ['code', 'write', 'research', 'errand'];
 
 export class Engine {
@@ -24,16 +24,16 @@ export class Engine {
   get running() { return this.active.flatMap((m) => m.steps.filter((s) => s.status === 'running').map((s) => ({ m, s }))); }
   load(member) { return this.running.filter(({ s }) => s.member === member).length; }
 
-  create({ goal, criteria = '', split = true, device = null, folder = null }) {
+  create({ goal, criteria = '', split = true, device = null, folder = null, repo = null }) {
     if (typeof goal !== 'string' || !goal.trim()) throw new TypeError('請寫下要完成的事');
     this.room();
     const m = {
       id: `${new Date(this.now()).toISOString().slice(0, 10).replaceAll('-', '')}-${this.id().slice(0, 6)}`,
       goal: goal.trim().slice(0, 8000), criteria: String(criteria || '').trim().slice(0, 4000), split: split !== false,
       createdAt: this.now(), status: 'running', steps: [], round: 0, reviews: 0, issues: [], result: '', summary: '', changes: '',
-      device, folder, source: folder };
+      device, folder, repo, source: folder || repo };
     m.steps.push(m.split ? { id: 'plan', kind: 'plan', title: '拆解任務', deps: [], status: 'todo' }
-      : { id: 's1', kind: folder ? 'code' : 'write', title: '完成任務', detail: m.goal, deps: [], status: 'todo' });
+      : { id: 's1', kind: folder || repo ? 'code' : 'write', title: '完成任務', detail: m.goal, deps: [], status: 'todo' });
     this.missions.unshift(m);
     for (const old of this.missions.slice(KEEP)) {
       if (old.status === 'running' || this.isOpen(old.id)) continue;
@@ -65,7 +65,13 @@ export class Engine {
   dispatch(m, s) {
     const tried = s.tried || [];
     const tied = s.kind === 'code' && m.device; // the files are on that computer
-    const team = this.members().map((x) => (tied ? { ...x, available: x.devices.includes(m.device) } : x));
+    const can = (x) => {
+      if (tied) return Boolean(x.devices?.includes(m.device));
+      if (x.wake === 'codex' && !m.repo) return false; // it works through a pull request
+      if (s.kind === 'code' && Boolean(m.repo) !== Boolean(x.wake)) return false;
+      return x.available;
+    };
+    const team = this.members().map((x) => ({ ...x, available: can(x) }));
     const maker = s.kind === 'review' && m.steps.filter((x) => WORK.includes(x.kind) && x.status === 'done').at(-1);
     const notPools = maker ? [team.find((x) => x.id === maker.member)?.pool].filter(Boolean) : [];
     const got = choose(s.kind, team, { left: this.left, load: (id) => this.load(id), exclude: tried, notPools });
@@ -82,8 +88,8 @@ export class Engine {
     }
     const where = device && this.device(device)?.name;
     Object.assign(s, { member: member.id, reason: where ? `${reason}，在 ${where}` : reason, status: 'running', startedAt: this.now(), endedAt: null,
-      job: { id: this.id(), device, claimed: false, deadline: this.now() + (device ? TIME.device : TIME.claim) } });
-    if (s.kind === 'code') m.device = device;
+      job: { id: this.id(), device, claimed: false, wake: member.wake || null, deadline: this.now() + (device ? TIME.device : member.wake ? TIME.wake : TIME.claim) } });
+    if (s.kind === 'code' && device) m.device = device;
     this.tell(m, 'working', `${member.name}：${s.title}`);
     if (device) {
       this.send(device, { type: 'job', job: s.job.id, mission: m.id, member: member.id, write: s.kind === 'code',
@@ -177,7 +183,7 @@ export class Engine {
     if (typeof note !== 'string' || !note.trim()) throw new TypeError('請寫下要改什麼');
     if (m.status === 'running') throw new TypeError('這個任務還在進行');
     this.room();
-    const kind = m.steps.filter((s) => WORK.includes(s.kind) && s.status === 'done').at(-1)?.kind || (m.folder ? 'code' : 'write');
+    const kind = m.steps.filter((s) => WORK.includes(s.kind) && s.status === 'done').at(-1)?.kind || (m.source ? 'code' : 'write');
     const old = m.issues.filter((i) => i.must).map((i) => `- ${i.text}`).join('\n');
     m.round++;
     Object.assign(m, { status: 'running', error: null, reviews: 0, accepted: false });
@@ -231,9 +237,9 @@ export class Engine {
 
   claim(platform) {
     this.advanceAll(); // asking for work is what makes a cloud agent available
-    const hit = this.running.find(({ s }) => s.member === platform && !s.job.device && !s.job.claimed);
+    const hit = this.running.find(({ s }) => s.member === platform && !s.job.device && !s.job.claimed && (!s.job.wake || s.job.woken));
     if (!hit) return null;
-    Object.assign(hit.s.job, { claimed: true, deadline: this.now() + TIME.cloud });
+    Object.assign(hit.s.job, { claimed: true, deadline: this.now() + (hit.s.job.wake ? TIME.woken : TIME.cloud) });
     this.save(hit.m);
     return { job_id: hit.s.job.id, instructions: this.prompt(hit.m, hit.s) };
   }
@@ -242,8 +248,13 @@ export class Engine {
     const hit = this.running.find(({ s }) => s.job.id === job && s.member === platform && !s.job.device && s.job.claimed);
     if (!hit) throw new TypeError('no such job for this platform');
     if (typeof result !== 'string' || !result.trim()) throw new TypeError('result is required');
+    // Files changed on GitHub: the hub fetches the difference before going on.
+    if (!failed && hit.m.repo && hit.s.kind === 'code') { hit.s.job.answer = result.slice(0, 40_000); this.save(hit.m); return; }
     this.finishJob(job, failed ? { error: result } : { text: result });
   }
+
+  /** Someone who has to be called for each job has been called. */
+  woken(m, s) { Object.assign(s.job, { woken: true, deadline: this.now() + (s.job.wake === 'codex' ? TIME.woken : TIME.wake) }); this.save(m); }
 
   nextDeadline() {
     const at = this.running.map(({ s }) => s.job.deadline);
@@ -253,7 +264,7 @@ export class Engine {
   tick() {
     for (const { m, s } of this.running) {
       if (s.status !== 'running' || s.job.deadline > this.now()) continue;
-      if (!s.job.device) { this.retry(m, s, s.job.claimed ? '領走工作後 6 小時沒有交件' : '30 分鐘內沒有來領工作'); continue; }
+      if (!s.job.device) { this.retry(m, s, s.job.claimed ? '領走工作後太久沒有交件' : s.job.wake ? '叫了但沒有回應，請檢查雲端設定' : '30 分鐘內沒有來領工作'); continue; }
       if (this.device(s.job.device)?.online) { this.send(s.job.device, { type: 'cancel', job: s.job.id }); this.retry(m, s, '做太久，已中止'); continue; }
       if (s.kind === 'code') { s.job.deadline = this.now() + TIME.device; this.save(m); continue; } // only that computer can go on
       s.status = 'todo';

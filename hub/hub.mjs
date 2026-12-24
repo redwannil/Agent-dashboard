@@ -6,6 +6,7 @@ import { Usage } from '../src/usage.mjs';
 import { DEFAULT_MEMBERS } from '../src/plan.mjs';
 import { handleMcp, externalReport } from '../src/mcp.mjs';
 import { Engine } from './engine.mjs';
+import { Cloud } from './cloud.mjs';
 
 const DAY = 24 * 3600_000;
 const PAIR_MS = 10 * 60_000;
@@ -43,6 +44,7 @@ export class Hub extends DurableObject {
     this.usage = new Usage();
     this.usage.pools = rows.find(([k]) => k === 'usage')?.[1] || {};
     this.usage.on('change', () => { this.put('usage', this.usage.pools); this.changed(); });
+    this.cloud = new Cloud(this, rows.find(([k]) => k === 'cloud')?.[1]);
     this.engine = new Engine({
       missions: of('m:').sort((a, b) => b.createdAt - a.createdAt),
       members: () => this.members(),
@@ -98,12 +100,13 @@ export class Hub extends DurableObject {
     return JSON.stringify({ now: Date.now(), hub: true, expected: [], staleMinutes: { default: 20, duet: 60, dot: 60, muse: 60, mission: 1e6 }, wipLimit: 4, focusMinutes: 25,
       usage: this.usage.pools, agents: this.store.list(), missions: this.engine.view(),
       members: this.members().map((m) => ({ id: m.id, name: m.name, type: m.type, pool: m.pool, available: m.available, skills: m.skills, xp: this.meta.xp[m.id] || 0 })),
-      devices: [...this.devices.values()].map((d) => ({ id: d.id, name: d.name, online: this.online(d.id), lastSeen: d.lastSeen, folders: d.folders, members: d.members.filter((m) => m.available).map((m) => m.name) })) });
+      cloud: this.cloud.view(), devices: [...this.devices.values()].map((d) => ({ id: d.id, name: d.name, online: this.online(d.id), lastSeen: d.lastSeen, folders: d.folders, members: d.members.filter((m) => m.available).map((m) => m.name) })) });
   }
 
   async schedule() {
     const gone = [...this.devices.values()].filter((d) => d.goneAt && !d.shownOffline).map((d) => d.goneAt + OFFLINE_MS);
-    const at = Math.min(this.engine.nextDeadline() ?? Infinity, ...gone, this.store.agents.size || this.engine.active.length ? Date.now() + DAY / 2 : Infinity);
+    if (this.cloud.fresh()) this.ctx.waitUntil(this.cloud.work().then(() => this.schedule()));
+    const at = Math.min(this.engine.nextDeadline() ?? Infinity, this.cloud.nextAt(), ...gone, this.store.agents.size || this.engine.active.length ? Date.now() + DAY / 2 : Infinity);
     if (at === Infinity) return;
     const cur = await this.ctx.storage.getAlarm();
     // A far-off clean-up must not be pushed back forever, nor written each time.
@@ -121,6 +124,8 @@ export class Hub extends DurableObject {
       }
     }
     this.engine.tick();
+    await this.cloud.work();
+    await this.cloud.follow();
     const before = [...this.store.agents.keys()];
     this.store.prune();
     for (const id of before) if (!this.store.agents.has(id)) this.del(`a:${id}`);
@@ -140,11 +145,13 @@ export class Hub extends DurableObject {
         if (on && m.available) out.get(m.id).devices.push(d.id);
       }
     }
-    return [...out.values()].map((m) => ({ ...m, available: m.type === 'cloud' ? Date.now() - (this.meta.polls[m.id] || 0) < DAY : m.devices.length > 0 }));
+    for (const m of this.cloud.members()) out.set(m.id, m);
+    return [...out.values()].map((m) => ({ ...m, available: m.wake ? true : m.type === 'cloud' ? Date.now() - (this.meta.polls[m.id] || 0) < DAY : m.devices.length > 0 }));
   }
 
   team = {
     claim: (platform) => {
+      if (platform === 'claude-cloud') return this.engine.claim(platform);
       if (!CLOUD.includes(platform)) throw new TypeError(`unknown platform: use ${CLOUD.join(', ')}`);
       this.meta.polls[platform] = Date.now();
       this.put('meta', this.meta);
@@ -184,6 +191,7 @@ export class Hub extends DurableObject {
       return res;
     }
     if (p === '/api/setup' && req.method === 'GET') return json({ publicUrl: req.headers.get('x-link-url'), reportToken: this.meta.reportToken, github: null });
+    if (p === '/api/cloud' && post) { await this.cloud.set(await readJson(req)); return json({ ok: true }); }
     if (p === '/api/pair' && post) {
       const abc = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
       const code = [...crypto.getRandomValues(new Uint8Array(10))].map((n) => abc[n % abc.length]).join('');
@@ -199,7 +207,11 @@ export class Hub extends DurableObject {
     if (p === '/api/missions' && post) {
       const body = await readJson(req);
       let where = {};
-      if (body.folder) {
+      if (String(body.folder).startsWith('gh:')) {
+        const repo = body.folder.slice(3);
+        if (!this.cloud.repos.includes(repo)) throw new TypeError('這個專案沒有開放給雲端 agent');
+        where = { repo };
+      } else if (body.folder) {
         const [id, ...rest] = String(body.folder).split('/');
         const folder = rest.join('/');
         if (!this.devices.get(id)?.folders.includes(folder)) throw new TypeError('找不到這個資料夾');
@@ -340,6 +352,13 @@ export class Hub extends DurableObject {
       this.sendTo(d.id, { type: 'got', job: msg.job });
     } else if (msg.type === 'committed') this.engine.committed(msg.mission, d.id, str(msg.error, 400));
   }
+
+  /** The GitHub follower's view of the store: it may only clear what it added. */
+  github = {
+    report: (r) => this.report(r, { hub: true }),
+    list: () => this.store.list().filter((a) => a.hub),
+    remove: (id) => this.forget(id),
+  };
 
   keyOf(d, a) { return a.source === 'github' ? a.key : `${d.id}.${a.key || 'main'}`; }
   idOf(d, platform, key) {

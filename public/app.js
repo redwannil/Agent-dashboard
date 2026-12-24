@@ -15,7 +15,7 @@ const STATUS = {
   done: ['已完成', '✓'], idle: ['待命', '–'], offline: ['離線', '○'], unknown: ['尚未接上', '?'],
 };
 const PLATFORM = {
-  'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務', mission: '協作任務',
+  'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務', mission: '協作任務', 'claude-cloud': '雲端 Claude Code', 'codex-cloud': '雲端 Codex',
 };
 const GROUPS = [
   ['turn', '輪到你'], ['working', '進行中'], ['later', '稍後再看'], ['rest', '不用管'],
@@ -536,7 +536,7 @@ $('open-mission').addEventListener('click', () => {
   $('nm-dirs').replaceChildren(...[...new Set(state.missions.map((m) => m.source).filter(Boolean))].map((d) => { const o = el('option'); o.value = d; return o; }));
   if (HUB) {
     const picked = $('nm-folder').value;
-    $('nm-folder').replaceChildren(new Option('不用專案', ''), ...state.devices.flatMap((d) => d.folders.map((f) => new Option(`${f}（${d.name}${d.online ? '' : '，離線中，開機後才會做'}）`, `${d.id}/${f}`))));
+    $('nm-folder').replaceChildren(new Option('不用專案', ''), ...state.devices.flatMap((d) => d.folders.map((f) => new Option(`${f}（${d.name}${d.online ? '' : '，離線中，開機後才會做'}）`, `${d.id}/${f}`))), ...state.cloud.repos.map((r) => new Option(`${r.name}（GitHub，雲端做${r.private ? '' : '；公開專案，任務內容會公開'}）`, `gh:${r.name}`)));
     $('nm-folder').value = picked;
     if ($('nm-folder').selectedIndex < 0) $('nm-folder').value = '';
   }
@@ -572,7 +572,23 @@ async function openMission(id) {
       parts.push(ul);
     }
     if (m.result) parts.push(el('h3', '', '成果'), el('pre', '', m.result));
-    if (m.path) parts.push(el('h3', '', '檔案'), el('p', '', m.deviceName ? `在 ${m.deviceName}：${m.path}` : m.path));
+    const sessions = m.steps.filter((x) => x.url);
+    if (sessions.length) {
+      const ul = el('ul');
+      for (const x of sessions) {
+        const link = el('a', '', x.title);
+        Object.assign(link, { href: x.url, target: '_blank', rel: 'noopener' });
+        ul.appendChild(el('li')).append(link);
+      }
+      parts.push(el('h3', '', '雲端的工作過程'), ul);
+    }
+    if (m.pr) {
+      const link = el('a', '', `${m.repo} 的 PR #${m.pr.number}`);
+      Object.assign(link, { href: m.pr.url, target: '_blank', rel: 'noopener' });
+      const p = el('p', '', '成果在 ');
+      p.append(link, '，看過沒問題再合併。');
+      parts.push(el('h3', '', '檔案'), p);
+    } else if (m.path) parts.push(el('h3', '', '檔案'), el('p', '', m.deviceName ? `在 ${m.deviceName}：${m.path}` : m.path));
     if (m.commit) parts.push(el('p', '', m.commit));
     else if (m.commitPending) parts.push(el('p', '', '等那台電腦上線，就會把修改存成 commit。'));
     else if (m.branch) parts.push(el('p', '', '看過沒問題，就在原本的專案裡執行：'), el('pre', '', `git merge ${m.branch}`));
@@ -644,9 +660,15 @@ document.addEventListener('pointermove', (e) => {
 // --- setup dialog --------------------------------------------------------
 let devicesSig = '';
 function drawDevices() {
-  const sig = JSON.stringify([state.devices, Math.floor(now() / 60_000)]);
+  const sig = JSON.stringify([state.devices, state.cloud, Math.floor(now() / 60_000)]);
   if (sig === devicesSig) return;
   devicesSig = sig;
+  const c = state.cloud;
+  setText($('c-github'), c.error ? `讀取失敗：${c.error}` : c.github ? '已設定' : '還沒設定');
+  setText($('c-claude'), c.claude ? '已設定' : '還沒設定');
+  setText($('c-codex'), c.codex ? '已開啟' : '沒開啟');
+  setText(document.querySelector('[data-cloud=codex]'), c.codex ? '關閉' : '開啟');
+  if (!$('c-repos').value && document.activeElement !== $('c-repos')) $('c-repos').value = c.repos.map((r) => r.name).join(', ');
   $('devices').replaceChildren(...state.devices.map((d) => {
     const li = el('li');
     const text = el('span', '', `${d.name}：${d.online ? '已連線' : `離線，${ago(now() - d.lastSeen)}前還在`}`);
@@ -663,6 +685,24 @@ function drawDevices() {
     li.append(text, b);
     return li;
   }));
+}
+const cloudCall = async (b, body) => {
+  const note = b.closest('.fields').querySelector('[role=alert]');
+  b.disabled = true;
+  const r = await post('/api/cloud', body);
+  b.disabled = false;
+  note.textContent = r.ok ? '已儲存。' : r.error;
+  if (r.ok) $('c-gh-token').value = $('c-token').value = '';
+};
+for (const b of document.querySelectorAll('[data-cloud]')) {
+  b.addEventListener('click', () => cloudCall(b, {
+    github: () => ({ part: 'github', repos: $('c-repos').value, token: $('c-gh-token').value }),
+    claude: () => ({ part: 'claude', url: $('c-url').value, token: $('c-token').value }),
+    codex: () => ({ part: 'codex', on: !state.cloud.codex }),
+  }[b.dataset.cloud]()));
+}
+for (const b of document.querySelectorAll('[data-cloud-off]')) {
+  b.addEventListener('click', () => { if (b.dataset.cloudOff === 'github') $('c-repos').value = ''; cloudCall(b, { part: 'off', what: b.dataset.cloudOff }); });
 }
 $('pair').addEventListener('click', async () => {
   $('pair').disabled = true;

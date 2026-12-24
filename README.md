@@ -130,7 +130,7 @@ report token 在 `data/tokens.json`。`status` 可用 `working`、`waiting`、`e
 `hub/` 是同一個儀表板的雲端版，放在你自己的 Cloudflare 帳號，免費方案就能跑。任務、排隊和派工都存在那裡；電腦連上來領工作，關機時就排隊等。
 
 - 要改檔案的步驟，會等那台電腦開機。其他步驟會改派給還在線上的電腦，或來領工作的 Duet、Dot、Muse。
-- 目前還不會主動叫醒雲端的 Claude Code 和 Codex。
+- 設定好雲端派工後，電腦全關也能改 GitHub 上的專案，成果放在一個 PR。
 
 ### 加入一台電腦
 
@@ -142,12 +142,23 @@ npm run hub -- pair <連線網址> <配對碼> "C:\你的\專案資料夾"
 
 之後可以用 `npm run hub -- add <資料夾>`、`remove <名稱>`、`status`、`unpair` 調整。
 
+### 派工給雲端的 Claude Code 和 Codex
+
+在中控台按「接上 agent」，照「雲端的 Claude Code、Codex」那一段設定。派任務時，專案選「GitHub，雲端做」。
+
+- **GitHub**：用 fine-grained token，只開放你選的專案，權限給 Contents 和 Pull requests 的讀寫。每個任務開一個 `claude/hub-…` 分支和一個 PR，不會自動合併。
+- **Claude Code**：用[雲端排程任務](https://code.claude.com/docs/en/routines)的 API 觸發叫醒，再透過 connector 領工作和交件。這個 API 還在預覽階段，每個任務每小時最多 30 次，用的是你的訂閱用量。按「停止」只會停掉中控台這邊，已經開始的 session 要到 claude.ai 關。
+- **Codex（試用）**：在 PR 留言 `@codex`，再讀它的回覆。需要先在 Codex 建好該專案的 cloud environment。沒回應、回報錯誤，或沒把修改推上分支時，會換別人接手一次。
+- 公開專案的 PR 和留言所有人都看得到，任務內容不要寫私人資料。
+- 中控台每 10 分鐘也會看這些專案的 `claude/` 和 `codex/` 分支，電腦關著也會更新。
+
 ### 安全
 
 - `agent-hub` 是畫面，只有你的帳號通過 Cloudflare Access 登入才進得去，程式自己也會再驗一次。設定不完整時一律拒絕。
 - `agent-hub-link` 給電腦和雲端 agent 連線，每次都要 token。電腦的 token 各自獨立，在中控台按「移除」就失效。
 - 電腦只往外連，不用開連接埠。中控台只能送工作內容給那台電腦上的 agent，不能送指令或路徑；能用的專案只有你配對時列出的資料夾，修改都在獨立的分支上。
 - 有開放資料夾的電腦，會照中控台派的內容執行 agent。能登入你 Cloudflare 帳號的人就能派工作，所以請開啟兩步驟驗證。
+- GitHub 和 Claude 的 token 存在你自己的 Durable Object，頁面上不會再顯示。
 - 本機 session 的任務摘要、狀態和用量會送到中控台，程式碼只有在任務審查時會送出差異。
 
 ### 部署到自己的帳號
