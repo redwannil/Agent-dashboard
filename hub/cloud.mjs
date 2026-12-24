@@ -38,7 +38,19 @@ export class Cloud {
         if (!REPO.test(name)) throw new TypeError(`「${name}」要寫成 帳號/專案`);
         let r;
         try { r = await this.gh(`repos/${name}`, { token }); } catch (e) { throw new TypeError(`讀不到 ${name}：${e.message}`); }
-        if (!r.permissions?.push) throw new TypeError(`這個 token 不能寫入 ${name}`);
+        if (!r.permissions?.push) throw new TypeError(`你的 GitHub 帳號不能寫入 ${name}`);
+        // `permissions` is about the account. Only a write shows what the token may do.
+        const lacks = [];
+        for (const [what, path, body] of [
+          ['Contents', 'git/blobs', { content: 'agent-hub' }], // kept by no commit, so it is never seen
+          ['Pull requests', 'pulls', { title: 'agent-hub', head: 'claude/hub-check', base: r.default_branch }], // that branch does not exist: refused with 422
+        ]) {
+          try { await this.gh(`repos/${name}/${path}`, { method: 'POST', body, token }); } catch (e) {
+            if ([403, 404].includes(e.status)) lacks.push(what);
+            else if (e.status !== 422) throw new TypeError(`檢查 ${name} 的權限時出錯：${e.message}`);
+          }
+        }
+        if (lacks.length) throw new TypeError(`token 對 ${name} 少了寫入權限。請到 GitHub 把這個 token 的 ${lacks.join(' 和 ')} 改成 Read and write，再按一次儲存`);
         return { name: r.full_name, private: r.private };
       }));
       Object.assign(this.conf, { githubToken: token, repos, followAt: 0, error: null });
@@ -67,7 +79,7 @@ export class Cloud {
     if (res.ok) return diff ? res.text() : res.json();
     const message = (await res.json().catch(() => ({}))).message || '';
     if (res.status >= 500 || res.status === 429 || /rate limit/i.test(message)) throw new Later(`GitHub 暫時不接受請求（${res.status}）`);
-    throw Object.assign(new Error(res.status === 401 ? 'GitHub token 失效了，請重新設定' : `GitHub：${message || res.status}`), { status: res.status });
+    throw Object.assign(new Error(res.status === 401 ? 'GitHub token 失效了，請重新設定' : /not accessible by personal access token/.test(message) ? 'GitHub token 的權限不夠，Contents 和 Pull requests 都要 Read and write' : `GitHub：${message || res.status}`), { status: res.status });
   }
 
   /** One branch and one pull request per mission. Safe to run again halfway. */
