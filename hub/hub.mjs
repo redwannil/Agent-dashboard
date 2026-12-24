@@ -101,7 +101,7 @@ export class Hub extends DurableObject {
   snapshot() {
     return JSON.stringify({ now: Date.now(), hub: true, expected: [], staleMinutes: { default: 20, duet: 60, dot: 60, muse: 60, mission: 1e6 }, wipLimit: 4, focusMinutes: 25,
       usage: this.usage.pools, agents: this.store.list(), missions: this.engine.view(),
-      members: this.members().map((m) => ({ id: m.id, name: m.name, type: m.type, pool: m.pool, available: m.available, skills: m.skills, xp: this.meta.xp[m.id] || 0 })),
+      members: this.members().map((m) => ({ id: m.id, name: m.name, type: m.type, pool: m.pool, available: m.available, skills: m.skills, resting: m.resting, xp: this.meta.xp[m.id] || 0 })),
       cloud: this.cloud.view(), devices: [...this.devices.values()].map((d) => ({ id: d.id, name: d.name, online: this.online(d.id), lastSeen: d.lastSeen, folders: d.folders, members: d.members.filter((m) => m.available).map((m) => m.name) })) });
   }
 
@@ -148,7 +148,7 @@ export class Hub extends DurableObject {
       }
     }
     for (const m of this.cloud.members()) out.set(m.id, m);
-    return [...out.values()].map((m) => ({ ...m, available: m.wake ? true : m.type === 'cloud' ? Date.now() - (this.meta.polls[m.id] || 0) < DAY : m.devices.length > 0 }));
+    return [...out.values()].map((m) => ({ ...m, resting: Boolean(this.meta.resting?.includes(m.id)), available: m.wake ? true : m.type === 'cloud' ? Date.now() - (this.meta.polls[m.id] || 0) < DAY : m.devices.length > 0 }));
   }
 
   team = {
@@ -232,6 +232,17 @@ export class Hub extends DurableObject {
       if (!ms[2] && req.method === 'GET') return json({ ...m, deviceName: this.devices.get(m.device)?.name });
       if (ms[2] === 'stop' && post) return json({ ok: this.engine.stop(m.id) });
       if (ms[2] === 'revise' && post) return json({ ok: this.engine.revise(m.id, (await readJson(req)).note) });
+    }
+    // Resting only stops new work: settings stay, and what is in hand is finished.
+    const rest = /^\/api\/members\/([\w-]+)\/rest$/.exec(p);
+    if (rest && post) {
+      if (!this.members().some((m) => m.id === rest[1])) throw new Refused(404, 'not found');
+      const others = (this.meta.resting || []).filter((id) => id !== rest[1]);
+      this.meta.resting = (await readJson(req)).on === true ? [...others, rest[1]] : others;
+      this.put('meta', this.meta);
+      this.engine.advanceAll();
+      this.changed();
+      return json({ ok: true });
     }
     const act = /^\/api\/agents\/([^/]+)(?:\/(ack|snooze))?$/.exec(p);
     if (act) {

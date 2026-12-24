@@ -16,9 +16,10 @@ export class Missions extends EventEmitter {
     Object.assign(this, { team, store, usage, dir, file, now });
     this.list = [];
     this.xp = {};
+    this.resting = [];
     this.controllers = new Map();
     if (file && fs.existsSync(file)) {
-      try { ({ list: this.list, xp: this.xp } = JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) { console.error(`任務檔無法讀取，重新開始：${e.message}`); }
+      try { ({ list: this.list, xp: this.xp, resting: this.resting = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) { console.error(`任務檔無法讀取，重新開始：${e.message}`); }
       for (const m of this.list.filter((x) => x.status === 'running')) this.fail(m, '儀表板關閉時任務還在進行。可以按「退回修改」接著做');
     }
   }
@@ -26,7 +27,7 @@ export class Missions extends EventEmitter {
   save() {
     if (this.file) {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ list: this.list, xp: this.xp }), { mode: 0o600 });
+      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ list: this.list, xp: this.xp, resting: this.resting }), { mode: 0o600 });
       fs.renameSync(`${this.file}.tmp`, this.file);
     }
     this.emit('change');
@@ -39,9 +40,15 @@ export class Missions extends EventEmitter {
     return live.length ? Math.min(...live.map((w) => 100 - w.used)) : null;
   }
 
+  /** Resting only stops new work; what is in hand is finished. */
+  rest(id, on) {
+    this.resting = [...this.resting.filter((x) => x !== id), ...(on ? [id] : [])];
+    this.save();
+  }
+
   load(id) { return this.list.flatMap((m) => (m.status === 'running' ? m.steps : [])).filter((s) => s.member === id && s.status === 'running').length; }
 
-  pick(kind, extra) { return choose(kind, this.team.members, { left: (p) => this.left(p), load: (id) => this.load(id), ...extra }); }
+  pick(kind, extra) { return choose(kind, this.team.members.filter((m) => !this.resting.includes(m.id)), { left: (p) => this.left(p), load: (id) => this.load(id), ...extra }); }
 
   async create({ goal, criteria = '', dir = '', split = true }) {
     if (typeof goal !== 'string' || !goal.trim()) throw new TypeError('請寫下要完成的事');
@@ -103,7 +110,7 @@ export class Missions extends EventEmitter {
         || (tried.length ? null : (await this.team.check(), this.pick(step.kind, options)));
       if (!got) {
         step.status = 'failed';
-        throw new Error(tried.length ? `「${step.title}」失敗：${step.error}` : `沒有 agent 能做「${step.title}」。可能都還沒接上，或用量快用完了`);
+        throw new Error(tried.length ? `「${step.title}」失敗：${step.error}` : `沒有 agent 能做「${step.title}」。可能都還沒接上、在休息，或用量快用完了`);
       }
       Object.assign(step, { member: got.member.id, reason: got.reason, status: 'running', startedAt: this.now(), endedAt: null });
       this.tell(m, 'working', `${got.member.name}：${step.title}`);

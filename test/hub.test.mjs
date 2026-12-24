@@ -9,12 +9,12 @@ const OK = JSON.stringify({ summary: '好', issues: [] });
 const BAD = JSON.stringify({ summary: '不好', issues: [{ must_fix: true, text: '修這個' }] });
 
 function world(has = { pc: ['claude-code', 'codex'] }) {
-  const w = { t: Date.parse('2026-12-24T00:00:00Z'), n: 0, online: new Set(Object.keys(has)), sent: [], told: [], cloud: new Set(), has };
+  const w = { t: Date.parse('2026-12-24T00:00:00Z'), n: 0, resting: new Set(), online: new Set(Object.keys(has)), sent: [], told: [], cloud: new Set(), has };
   w.engine = new Engine({
     now: () => w.t, id: () => `job${++w.n}-xxxx`,
     members: () => DEFAULT_MEMBERS.map((m) => {
       const devices = Object.keys(has).filter((d) => w.online.has(d) && has[d].includes(m.id));
-      return { ...m, devices, available: m.type === 'cloud' ? w.cloud.has(m.id) : devices.length > 0 };
+      return { ...m, devices, resting: w.resting.has(m.id), available: m.type === 'cloud' ? w.cloud.has(m.id) : devices.length > 0 };
     }),
     device: (id) => (has[id] ? { name: id, online: w.online.has(id) } : undefined),
     left: () => 80, send: (d, msg) => w.sent.push({ d, ...msg }), save: () => {}, tell: (m, status, message) => w.told.push([status, message]),
@@ -155,4 +155,19 @@ test('usage from a cloud session: both limits, and nothing it should not believe
     [{ minutes: 300, used: 25, resetsAt: now + 3_600_000 }, { minutes: 10_080, used: 50, resetsAt: now + 300_000_000 }]);
   assert.equal(cloudWindows(JSON.stringify({ unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: at(60) } } }), now)[0].used, 25);
   for (const bad of [null, 'x', 'null', {}, { five_hour: { utilization: '1', resetsAt: at(60) } }, { five_hour: { utilization: 0.2 } }, { five_hour: { utilization: 0.2, resetsAt: at(-1) } }, { five_hour: { utilization: 0.2, resetsAt: at(9999) } }]) assert.deepEqual(cloudWindows(bad, now), []);
+});
+
+test('hub: a resting agent gets nothing new, finishes what it has, and work waits for it', () => {
+  const w = world({ pc: ['claude-code', 'codex'] });
+  w.resting.add('claude-code');
+  w.engine.create({ goal: 'A', device: 'pc', folder: 'app', split: false });
+  const [a] = w.jobs();
+  assert.equal(a.member, 'codex', 'someone else takes it');
+  w.resting.add('codex');
+  w.answer(a, { text: '好了', changes: 'D' });
+  assert.equal(w.jobs().length, 0);
+  assert.match(w.told.at(-1)[1], /休息完/);
+  w.resting.delete('claude-code');
+  w.engine.advanceAll();
+  assert.equal(w.jobs()[0].member, 'claude-code');
 });

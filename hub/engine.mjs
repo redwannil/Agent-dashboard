@@ -66,6 +66,7 @@ export class Engine {
     const tried = s.tried || [];
     const tied = s.kind === 'code' && m.device; // the files are on that computer
     const can = (x) => {
+      if (x.resting) return false;
       if (tied) return Boolean(x.devices?.includes(m.device));
       if (x.wake === 'codex' && !m.repo) return false; // it works through a pull request
       if (s.kind === 'code' && Boolean(m.repo) !== Boolean(x.wake)) return false;
@@ -78,7 +79,7 @@ export class Engine {
     if (!got) {
       if (tried.length) return this.fail(m, `「${s.title}」失敗：${s.error}`);
       const d = tied && this.device(m.device);
-      return this.tell(m, 'working', tied && !d?.online ? `「${s.title}」等 ${d?.name || '那台電腦'} 開機` : `「${s.title}」等能做的 agent 上線，或用量重置`);
+      return this.tell(m, 'working', tied && !d?.online ? `「${s.title}」等 ${d?.name || '那台電腦'} 開機` : `「${s.title}」等能做的 agent 上線、休息完，或用量重置`);
     }
     const { member, reason } = got;
     let device = null;
