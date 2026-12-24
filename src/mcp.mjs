@@ -24,6 +24,29 @@ export const TOOL = {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
+const WORK_TOOLS = [{
+  name: 'get_next_task',
+  title: '領取工作',
+  description: 'Ask the user\'s agent team for the next piece of work assigned to you. Returns instructions and a job_id, or says there is none.',
+  inputSchema: { type: 'object', properties: { platform: { type: 'string', enum: ['duet', 'dot', 'muse'], description: 'Which agent you are.' } }, required: ['platform'] },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+}, {
+  name: 'submit_result',
+  title: '交出成果',
+  description: 'Hand in the finished work for a job from get_next_task. Another agent continues from this text alone, so include everything.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      platform: { type: 'string', enum: ['duet', 'dot', 'muse'] },
+      job_id: { type: 'string' },
+      result: { type: 'string', description: 'The complete result, or why it could not be done.' },
+      failed: { type: 'boolean', description: 'true if you could not do it.' },
+    },
+    required: ['platform', 'job_id', 'result'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+}];
+
 /** Normalises a report from a cloud agent (MCP tool call or HTTP POST). */
 export function externalReport(b) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new TypeError('expected a JSON object');
@@ -37,7 +60,7 @@ export function externalReport(b) {
 }
 
 /** Returns the JSON-RPC response, or null for a notification. */
-export function handleMcp(msg, store) {
+export function handleMcp(msg, store, team) {
   const ok = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
   const err = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return err(-32600, 'Invalid Request');
@@ -52,10 +75,20 @@ export function handleMcp(msg, store) {
       });
     }
     case 'ping': return ok({});
-    case 'tools/list': return ok({ tools: [TOOL] });
+    case 'tools/list': return ok({ tools: team ? [TOOL, ...WORK_TOOLS] : [TOOL] });
     case 'tools/call': {
-      if (msg.params?.name !== TOOL.name) return err(-32602, 'Unknown tool');
+      const { name, arguments: input = {} } = msg.params || {};
+      const known = name === TOOL.name || (team && WORK_TOOLS.some((t) => t.name === name));
+      if (!known) return err(-32602, 'Unknown tool');
       try {
+        if (name === 'get_next_task') {
+          const job = team.claim(input.platform);
+          return ok({ content: [{ type: 'text', text: job ? JSON.stringify(job) : 'No work for you right now.' }] });
+        }
+        if (name === 'submit_result') {
+          team.submit(input);
+          return ok({ content: [{ type: 'text', text: 'Received. Thank you.' }] });
+        }
         const a = store.report(externalReport(msg.params.arguments));
         return ok({ content: [{ type: 'text', text: `Recorded: ${a.id} is ${a.status}.` }] });
       } catch (e) {

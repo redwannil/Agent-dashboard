@@ -1,4 +1,6 @@
 // Made-up agents, shown only by `npm run demo` and labelled as such on the page.
+import { Team, buildMembers } from './members.mjs';
+
 export function seedDemo(store, usage) {
   const real = store.now;
   const end = Date.now();
@@ -27,4 +29,29 @@ export function seedDemo(store, usage) {
   const H = 3600_000;
   usage.set('claude', [{ minutes: 300, used: 64, resetsAt: end + 2.2 * H }, { minutes: 10_080, used: 71, resetsAt: end + 74 * H }], 'demo');
   usage.set('chatgpt', [{ minutes: 300, used: 12, resetsAt: end + 1.5 * H }, { minutes: 10_080, used: 28, resetsAt: end + 50 * H }], 'demo');
+}
+
+/** Stand-in agents, so the demo can play a whole mission without calling anyone. */
+export function demoTeam() {
+  let reviews = 0;
+  const wait = (ms, signal) => new Promise((ok, no) => {
+    const t = setTimeout(ok, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); no(new Error('已停止')); }, { once: true });
+  });
+  const team = new Team(buildMembers().map((m) => ({ ...m, available: true })));
+  team.check = async () => {};
+  team.run = async (m, { prompt, signal }) => {
+    await wait(Number(process.env.DEMO_STEP_MS) || 5000 + Math.random() * 3000, signal);
+    if (prompt.includes('"steps"')) {
+      return JSON.stringify({ steps: [
+        { id: '1', kind: 'research', title: '查三個競品', after: [] }, { id: '2', kind: 'errand', title: '整理客戶來信', after: [] },
+        { id: '3', kind: 'code', title: '做出比較頁面', after: ['1', '2'] }] });
+    }
+    if (prompt.includes('"issues"')) {
+      return JSON.stringify(reviews++ % 2 ? { summary: '（示範）三個競品的價格都附了來源，頁面在手機上也正常。', issues: [] }
+        : { summary: '（示範）第二個競品的價格沒有來源。', issues: [{ must_fix: true, text: '補上第二個競品的價格來源' }] });
+    }
+    return `（示範）${m.name} 的成果`;
+  };
+  return team;
 }
