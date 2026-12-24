@@ -419,6 +419,7 @@ function render() {
   drawNow(all);
   drawUsage();
   drawTeam(all);
+  drawMember();
   drawFilters(all);
   const list = all.filter((a) => filter === 'all' || a.platform === filter);
   const root = $('groups');
@@ -516,6 +517,38 @@ function stamina(pool) {
   if (!ws.length) return [300, 10_080].map((minutes) => ({ name: windowName({ minutes }), left: null, tip: '還沒收到數字' }));
   return ws.map((w) => ({ name: windowName(w), left: live(w) ? 100 - w.used : 100, tip: live(w) && w.resetsAt ? `${stamp(w.resetsAt)} 重置` : '' }));
 }
+const SETUP_AT = (id) => ({ 'claude-cloud': 'claude', 'codex-cloud': 'codex', duet: 'others', dot: 'others', muse: 'others', ollama: HUB ? 'pc' : 'probes' })[id] || (HUB ? 'pc' : 'local');
+// One agent: how much is left, and whether it takes new work.
+let memberId = null;
+function drawMember() {
+  const m = state.members.find((x) => x.id === memberId);
+  if (!m || !$('member').open) return;
+  setText($('mb-title'), m.name);
+  setText($('mb-note'), m.resting ? '休息中，不會接新工作。設定都還在，隨時可以叫它回來。' : '休息時不會接新工作，手上的會做完，設定都會留著。');
+  setText($('mb-left'), m.pool ? stamina(m.pool).map((w) => `${w.name}${w.left === null ? '未知' : `剩 ${Math.round(w.left)}%${w.tip ? `（${w.tip}）` : ''}`}`).join('，') : '不耗訂閱用量');
+  setText($('mb-rest'), m.resting ? '叫它回來工作' : '讓它休息');
+}
+function openMember(id) {
+  memberId = id;
+  $('mb-error').textContent = '';
+  $('member').showModal();
+  drawMember();
+}
+$('mb-rest').addEventListener('click', async () => {
+  const m = state.members.find((x) => x.id === memberId);
+  $('mb-rest').disabled = true;
+  const r = await post(`/api/members/${memberId}/rest`, { on: !m.resting });
+  $('mb-rest').disabled = false;
+  if (!r.ok) { $('mb-error').textContent = r.error; return; }
+  $('member').close();
+});
+$('mb-work').addEventListener('click', () => {
+  $('member').close();
+  filter = memberId === 'ollama' ? 'local' : memberId;
+  setView('list');
+});
+$('mb-setup').addEventListener('click', () => { $('member').close(); openSetup(SETUP_AT(memberId)); });
+
 function drawTeam(all) {
   for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.v === view));
   if (view !== 'office' || focusing()) return;
@@ -523,9 +556,8 @@ function drawTeam(all) {
     el, setText, need, isSnoozed: snoozed, stamina, turn: all.filter((a) => groupOf(a) === 'turn').length,
     openNow: () => { if (!$('now').hidden) $('now').scrollIntoView({ block: 'center' }); },
     openMember: (id, mood) => {
-      if (mood === 'absent') return openSetup({ 'claude-cloud': 'claude', 'codex-cloud': 'codex', duet: 'others', dot: 'others', muse: 'others', ollama: HUB ? 'pc' : 'probes' }[id] || (HUB ? 'pc' : 'local'));
-      filter = id === 'ollama' ? 'local' : id;
-      setView('list');
+      if (mood === 'absent') return openSetup(SETUP_AT(id));
+      openMember(id);
     },
   });
   drawMissions($('missions'), state, {

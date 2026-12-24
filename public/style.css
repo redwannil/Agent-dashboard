@@ -226,3 +226,4 @@ html:not([data-hub]) [data-only="hub"], html[data-hub] [data-only="local"] { dis
 .past li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pair { display: flex; flex-wrap: wrap; gap: 14px; }
 .usage > .fill { justify-self: start; align-self: end; }
+.desk[data-mood="resting"] .sprite { opacity: .6; } .desk[data-mood="resting"] .px-E { transform: scaleY(.25); }

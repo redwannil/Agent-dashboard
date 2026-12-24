@@ -41,7 +41,7 @@ export function sprite(id) {
 }
 
 const level = (xp) => Math.floor(Math.sqrt(xp / 20)) + 1;
-const MOOD = { waiting: '在等你', error: '出錯了', working: '工作中', done: '等你驗收', idle: '待命', offline: '離線', absent: '還沒接上' };
+const MOOD = { waiting: '在等你', error: '出錯了', working: '工作中', done: '等你驗收', idle: '待命', offline: '離線', resting: '休息中', absent: '還沒接上' };
 const desks = new Map();
 
 export function moodOf(m, state, { need, isSnoozed }) {
@@ -55,6 +55,7 @@ export function moodOf(m, state, { need, isSnoozed }) {
   if (n) return { mood: 'working', text: steps[0]?.title || busy[0].task, count: n };
   const done = open('done');
   if (done) return { mood: 'done', text: done.task, count: 1 };
+  if (m.resting) return { mood: 'resting', text: 'Zzz', count: 0 };
   if (m.available || rows.some((a) => a.status !== 'offline')) return { mood: 'idle', text: '', count: 0 };
   return { mood: rows.length ? 'offline' : 'absent', text: '', count: 0 };
 }
@@ -98,7 +99,7 @@ export function drawOffice(box, state, h) {
     const s = moodOf(m, state, h);
     d.root.dataset.mood = s.mood;
     setText(d.bubble, s.text && s.mood !== 'idle' ? (s.text.length > 34 ? `${s.text.slice(0, 33)}…` : s.text) : '');
-    setText(d.mood, MOOD[s.mood] + (s.mood === 'working' && s.count > 1 ? `（${s.count} 件）` : ''));
+    setText(d.mood, MOOD[s.mood] + (s.mood === 'working' && s.count > 1 ? `（${s.count} 件）` : '') + (m.resting && s.mood !== 'resting' ? '，做完就休息' : ''));
     setText(d.lv, `Lv ${level(m.xp)}`);
     d.lv.title = `${m.xp} 經驗值，驗收過的成果才會增加`;
     // One bar per limit of the plan: usually five hours and a week.

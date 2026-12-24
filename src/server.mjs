@@ -48,7 +48,7 @@ export function createServer({ store, usage = new Usage(), missions = null, gith
     now: Date.now(), demo, expected: config.expected, staleMinutes: config.staleMinutes,
     wipLimit: config.wipLimit, focusMinutes: config.focusMinutes, usage: usage.pools, agents: store.list(),
     missions: missions?.view() ?? [], members: (missions?.team.members ?? []).map((m) => ({
-      id: m.id, name: m.name, type: m.type, pool: m.pool, available: Boolean(m.available), skills: m.skills, xp: missions.xp[m.id] || 0 })),
+      id: m.id, name: m.name, type: m.type, pool: m.pool, available: Boolean(m.available), skills: m.skills, resting: missions.resting.includes(m.id), xp: missions.xp[m.id] || 0 })),
   });
   let pending = null;
   const push = () => {
@@ -155,6 +155,12 @@ export function createServer({ store, usage = new Usage(), missions = null, gith
         if (!ms[2] && req.method === 'GET') return send(200, m);
         if (ms[2] === 'stop' && req.method === 'POST') return send(200, { ok: missions.stop(m.id) });
         if (ms[2] === 'revise' && req.method === 'POST') return send(200, { ok: missions.revise(m.id, (await readJson(req))?.note) });
+      }
+      const rest = /^\/api\/members\/([\w-]+)\/rest$/.exec(p);
+      if (rest && req.method === 'POST' && missions) {
+        if (!missions.team.members.some((m) => m.id === rest[1])) return send(404, { error: 'not found' });
+        missions.rest(rest[1], (await readJson(req))?.on === true);
+        return send(200, { ok: true });
       }
       const act = /^\/api\/agents\/([^/]+)\/(ack|snooze)$/.exec(p);
       if (act && req.method === 'POST') {
