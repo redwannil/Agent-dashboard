@@ -182,7 +182,7 @@ function drawDetail(r, a) {
     links.append(link);
   }
   links.append(...actButtons(a, false));
-  if (a.source !== 'probe' && !(a.source === 'mission' && a.status === 'working')) {
+  if (!['probe', 'github'].includes(a.source) && !(a.source === 'mission' && a.status === 'working')) {
     const del = el('button', '', '從清單移除');
     del.type = 'button';
     del.addEventListener('click', async () => {
@@ -625,6 +625,9 @@ async function openSetup() {
   const res = await fetch('/api/setup').catch(() => null);
   if (!res?.ok) { $('public-note').textContent = '讀不到設定，請確認儀表板服務還在執行。'; return; }
   const s = await res.json();
+  const g = s.github;
+  $('github-note').textContent = !g ? '目前沒有開啟。' : g.ok === null ? '正在連線…'
+    : g.error ? `目前讀不到：${g.error}` : `已連上，正在看 ${g.repos} 個專案。`;
   const url = s.publicUrl || 'https://<你的公開網址>';
   $('public-note').textContent = s.publicUrl
     ? `它們在雲端執行，會透過 ${s.publicUrl} 回報到這裡。`

@@ -81,6 +81,7 @@ Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra
 |---|---|---|
 | Claude Code、Codex | `npm run hooks:install` | 每個 session 的任務、正在用的工具、等你核准、完成、出錯 |
 | Gemini（Antigravity CLI） | `npm run hooks:install` | 同上，但看不出「等你核准」，只看得出它問你問題 |
+| 雲端的 Claude Code、Codex | 安裝 GitHub CLI 並執行 `gh auth login` | 推到 GitHub 的分支和 PR、自動檢查沒過、有衝突 |
 | Ollama、LM Studio | 自動偵測預設連接埠 | 服務有沒有開、Ollama 載入了哪些模型。看不出是否正在回答 |
 | Claude Duet、ChatGPT Dot、Muse | 自訂 MCP connector 或 HTTP 回報 | agent 自己回報的內容 |
 | 其他任何程式 | HTTP 回報 | 你送什麼就顯示什麼 |
@@ -92,6 +93,15 @@ Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra
 移除用 `npm run hooks:remove`。搬動這個資料夾之前先移除，搬完再重新安裝。
 
 你的提示詞前 200 字和 agent 的最後回覆會存在本機的 `data/`。工具的指令內容不會送出，只送工具名稱、說明文字和檔名。
+
+### 雲端的 Claude Code、Codex
+
+它們的成果會推到 GitHub，所以儀表板每 5 分鐘用你已登入的 `gh` 去看一次。電腦關機也不會漏，開機後會補上，也不需要公開網址。
+
+- 只看 `claude/` 和 `codex/` 開頭、在專案本身的分支。最近 14 天有更新的 PR，和最近 7 天推上去、還沒開 PR 的分支會列出來。
+- 預設看你最近 14 天有推送的專案，最多 15 個。要自己指定，在 `config.json` 寫 `"github": { "repos": ["帳號/專案"] }`；不想用就寫 `"github": { "enabled": false }`。
+- 看不到 agent 正在做什麼、是否停下來問你，也看不到還沒推到 GitHub 的工作。Codex 雲端的成果要先在它的畫面建立 PR 或推送分支，才會出現。
+- PR 合併、關閉後會自動從清單消失。儀表板只讀取，不會更動 GitHub 上的東西。
 
 ### 雲端 agent（Duet、Dot、Muse）
 
@@ -124,6 +134,7 @@ report token 在 `data/tokens.json`。`status` 可用 `working`、`waiting`、`e
 - `wipLimit`：手上最多幾件
 - `focusMinutes`：專注時段的長度
 - `members`：團隊成員和專長
+- `github`：要不要追蹤雲端成果，以及要看哪些專案
 - `probes`：要偵測的地端服務，`type` 是 `ollama` 或 `http`
 
 超過 24 小時沒有回報的 agent 會自動從清單移除。

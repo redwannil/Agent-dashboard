@@ -11,6 +11,7 @@ import { startProbes } from './probes.mjs';
 import { Usage, startCodexUsage, startAntigravityUsage } from './usage.mjs';
 import { Team, buildMembers } from './members.mjs';
 import { Missions } from './missions.mjs';
+import { GitHub, startGitHub } from './github.mjs';
 import { seedDemo, demoTeam } from './demo.mjs';
 
 const STATIC = {
@@ -39,7 +40,7 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('invalid JSON'), { code: 400 }); }
 }
 
-export function createServer({ store, usage = new Usage(), missions = null, tokens, config, demo = false }) {
+export function createServer({ store, usage = new Usage(), missions = null, github = null, tokens, config, demo = false }) {
   const clients = new Set();
   const snapshot = () => JSON.stringify({
     now: Date.now(), demo, expected: config.expected, staleMinutes: config.staleMinutes,
@@ -135,7 +136,7 @@ export function createServer({ store, usage = new Usage(), missions = null, toke
         return;
       }
       if (p === '/api/setup' && req.method === 'GET') {
-        return send(200, { publicUrl: config.publicUrl.replace(/\/+$/, ''), port: config.port, reportToken: tokens.report });
+        return send(200, { publicUrl: config.publicUrl.replace(/\/+$/, ''), port: config.port, reportToken: tokens.report, github: github?.state ?? null });
       }
       if (p === '/api/usage' && req.method === 'POST') {
         const body = await readJson(req);
@@ -189,7 +190,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const work = path.join(DATA_DIR, 'missions');
   const team = demo ? demoTeam() : new Team(buildMembers(config));
   const missions = new Missions({ team, store, usage, dir: work, file: demo ? null : path.join(DATA_DIR, 'missions.json') });
-  const server = createServer({ store, usage, missions, tokens, config, demo });
+  const github = demo || config.github.enabled === false ? null : new GitHub({ store, repos: config.github.repos || [] });
+  const server = createServer({ store, usage, missions, github, tokens, config, demo });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `連接埠 ${config.port} 已被占用。儀表板可能已經在跑，或在 config.json 換一個 port。` : e);
     process.exit(1);
@@ -197,6 +199,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   server.listen(config.port, config.host, () => {
     if (!demo) {
       startProbes(config.probes, store);
+      if (github) startGitHub(github);
       const check = () => team.check().then(() => missions.emit('change'));
       check();
       setInterval(check, 5 * 60_000);

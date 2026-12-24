@@ -6,6 +6,7 @@
   "wipLimit": 4,
   "focusMinutes": 25,
   "staleMinutes": { "default": 20, "duet": 60, "dot": 60, "muse": 60 },
+  "github": { "enabled": true, "repos": [] },
   "members": [],
   "probes": [
     { "id": "ollama", "name": "Ollama", "type": "ollama", "url": "http://127.0.0.1:11434" },

@@ -27,6 +27,8 @@ export function seedDemo(store, usage) {
   play({ platform: 'local', key: 'lmstudio', name: 'LM Studio', source: 'probe' }, [[600, 'idle'], [330, 'offline'], [0.1, 'offline', { message: '連不上服務' }]]);
   play({ platform: 'gemini', key: 'g1', name: 'travel-site', source: 'hook' }, [
     [160, 'working', { task: '整理首頁圖片的替代文字' }], [18, 'working', { activity: 'view_file：index.html' }], [2, 'working', { activity: 'replace_file_content：index.html' }]]);
+  play({ platform: 'codex', key: 'gh-demo', name: 'travel-site', source: 'github' }, [
+    [55, 'working', { task: '訂房頁加上日期檢查', message: 'PR #12（4f1c2ab）的自動檢查還在跑' }], [48, 'done', { message: 'PR #12（4f1c2ab），自動檢查都過了' }]]);
   store.now = real;
   const H = 3600_000;
   usage.set('claude', [{ minutes: 300, used: 64, resetsAt: end + 2.2 * H }, { minutes: 10_080, used: 71, resetsAt: end + 74 * H }], 'demo');
