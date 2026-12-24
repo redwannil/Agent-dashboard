@@ -1,0 +1,320 @@
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const setText = (n, t) => { if (n.textContent !== t) n.textContent = t; };
+
+const STATUS = {
+  waiting: ['等你處理', '!'], error: ['出錯', '✕'], working: ['進行中', '▸'],
+  done: ['已完成', '✓'], idle: ['待命', '–'], offline: ['離線', '○'], unknown: ['尚未接上', '?'],
+};
+const PLATFORM = {
+  'claude-code': 'Claude Code', codex: 'Codex', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務',
+};
+const GROUPS = [
+  ['need', '需要你', ['waiting', 'error']], ['working', '進行中', ['working']], ['done', '已完成', ['done']],
+  ['idle', '待命', ['idle']], ['offline', '離線', ['offline']], ['unknown', '尚未接上', ['unknown']],
+];
+const WINDOW = 12 * 3600_000;
+const platformName = (p) => PLATFORM[p] || p;
+
+let state = null;
+let skew = 0; // server clock minus browser clock
+let filter = 'all';
+let connected = false;
+const open = new Set();
+const rows = new Map();
+const now = () => Date.now() + skew;
+
+function ago(ms) {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return '不到 1 分';
+  if (m < 60) return `${m} 分`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h} 小時 ${m % 60} 分` : `${h} 小時`;
+  return `${Math.floor(h / 24)} 天`;
+}
+const clock = (t) => new Date(t - skew).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+const stamp = (t) => {
+  const d = new Date(t - skew);
+  return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.getMonth() + 1}/${d.getDate()} ${clock(t)}`;
+};
+
+function agents() {
+  const list = [...state.agents];
+  for (const p of state.expected) {
+    if (!list.some((a) => a.platform === p)) list.push({ id: `?${p}`, platform: p, status: 'unknown', history: [], events: [] });
+  }
+  return list;
+}
+
+const isStale = (a) => a.status === 'working'
+  && now() - a.lastSeen > (state.staleMinutes[a.platform] ?? state.staleMinutes.default) * 60_000;
+
+function makeRow(id) {
+  const item = el('div', 'item');
+  const row = el('button', 'row');
+  row.type = 'button';
+  const who = el('span', 'who');
+  const icon = el('span', 'icon');
+  icon.setAttribute('role', 'img');
+  const names = el('span');
+  const name = el('span', 'name');
+  const platform = el('span', 'platform');
+  names.append(name, platform);
+  who.append(icon, names);
+  const what = el('span', 'what');
+  const task = el('span', 'task');
+  const sub = el('span', 'sub');
+  what.append(task, sub);
+  const strip = el('span', 'strip');
+  const when = el('span', 'when');
+  const dur = el('span');
+  const note = el('small');
+  when.append(dur, note);
+  row.append(who, what, strip, when);
+  const detail = el('div', 'detail');
+  item.append(row, detail);
+  row.addEventListener('click', () => {
+    if (id.startsWith('?')) return openSetup();
+    open.has(id) ? open.delete(id) : open.add(id);
+    render();
+  });
+  return { item, row, icon, name, platform, task, sub, strip, dur, note, detail, sig: '' };
+}
+
+function drawStrip(r, a) {
+  const end = now();
+  const start = end - WINDOW;
+  const segs = a.history.map((h, i) => ({ s: h.status, from: Math.max(h.t, start), to: a.history[i + 1]?.t ?? end })).filter((x) => x.to > start);
+  while (r.strip.children.length > segs.length) r.strip.lastChild.remove();
+  segs.forEach((g, i) => {
+    const n = r.strip.children[i] || r.strip.appendChild(el('i'));
+    n.dataset.s = g.s;
+    // The current status is pinned to the right edge, so it shows from its first second.
+    n.style.left = i === segs.length - 1 ? 'auto' : `${((g.from - start) / WINDOW) * 100}%`;
+    n.style.width = `${((g.to - g.from) / WINDOW) * 100}%`;
+    n.dataset.tip = `${STATUS[g.s][0]}　${clock(g.from)}–${i === segs.length - 1 ? '現在' : clock(g.to)}（${ago(g.to - g.from)}）`;
+  });
+}
+
+function drawDetail(r, a) {
+  const show = open.has(a.id);
+  r.detail.hidden = !show;
+  if (!a.id.startsWith('?')) r.row.setAttribute('aria-expanded', String(show));
+  if (!show) { r.sig = ''; return; }
+  const sig = JSON.stringify([a.events, a.task, a.message, a.url]);
+  if (sig === r.sig) return;
+  r.sig = sig;
+  const parts = [];
+  if (a.task) parts.push(el('p', 'full', a.task));
+  if (a.message && a.message !== a.task) parts.push(el('p', 'full', a.message));
+  const ol = el('ol');
+  for (const e of a.events.slice(-12).reverse()) {
+    const li = el('li');
+    li.append(el('span', '', stamp(e.t)), el('span', '', STATUS[e.status][0]), el('span', '', e.text));
+    ol.append(li);
+  }
+  parts.push(ol);
+  const links = el('div', 'links');
+  if (a.url) {
+    const link = el('a', '', '開啟這個任務');
+    link.href = a.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    links.append(link);
+  }
+  if (a.source !== 'probe') {
+    const del = el('button', '', '從清單移除');
+    del.type = 'button';
+    del.addEventListener('click', async () => {
+      const res = await fetch(`/api/agents/${encodeURIComponent(a.id)}`, { method: 'DELETE' }).catch(() => null);
+      if (!res?.ok) del.textContent = '移除失敗，再試一次';
+    });
+    links.append(del);
+  }
+  if (links.children.length) parts.push(links);
+  r.detail.replaceChildren(...parts);
+}
+
+function drawRow(a) {
+  if (!rows.has(a.id)) rows.set(a.id, makeRow(a.id));
+  const r = rows.get(a.id);
+  const [label, glyph] = STATUS[a.status];
+  r.icon.dataset.s = a.status;
+  setText(r.icon, glyph);
+  r.icon.setAttribute('aria-label', label);
+  const pname = platformName(a.platform);
+  setText(r.name, a.name || pname);
+  setText(r.platform, a.name && a.name !== pname ? pname : label);
+  const unknown = a.status === 'unknown';
+  const lines = unknown ? ['還沒收到任何回報', '點這裡看怎麼接上']
+    : [a.task, a.status === 'waiting' || a.status === 'error' ? a.message : a.activity || a.message].filter(Boolean);
+  if (Number.isFinite(a.progress)) lines[1] = `${a.progress}%${lines[1] ? `　${lines[1]}` : ''}`;
+  setText(r.task, lines[0] || '沒有任務說明');
+  setText(r.sub, lines[1] || '');
+  setText(r.dur, unknown ? '' : ago(now() - a.since));
+  setText(r.note, !unknown && isStale(a) ? `${ago(now() - a.lastSeen)}沒消息` : '');
+  drawStrip(r, a);
+  drawDetail(r, a);
+  return r.item;
+}
+
+function drawHeadline(list) {
+  const n = (...s) => list.filter((a) => s.includes(a.status)).length;
+  const need = n('waiting', 'error');
+  const work = n('working');
+  setText($('headline'), need ? `${need} 個 agent 需要你，${work} 個進行中`
+    : work ? `${work} 個 agent 進行中，沒有事要你處理` : '目前沒有 agent 在工作');
+  document.title = need ? `(${need}) Agent 儀表板` : 'Agent 儀表板';
+}
+
+function drawFilters(list) {
+  const present = [...new Set(list.map((a) => a.platform))];
+  if (filter !== 'all' && !present.includes(filter)) filter = 'all';
+  const want = ['all', ...present];
+  const box = $('filters');
+  if ([...box.children].map((b) => b.dataset.p).join() !== want.join()) {
+    box.replaceChildren(...want.map((p) => {
+      const b = el('button', '', p === 'all' ? '全部' : platformName(p));
+      b.type = 'button';
+      b.dataset.p = p;
+      b.addEventListener('click', () => { filter = p; render(); });
+      return b;
+    }));
+  }
+  for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.p === filter));
+}
+
+const groupNodes = new Map();
+function render() {
+  if (!state) return;
+  const all = agents();
+  drawHeadline(all);
+  drawFilters(all);
+  const list = all.filter((a) => filter === 'all' || a.platform === filter);
+  const root = $('groups');
+  let at = 0;
+  for (const [key, title, statuses] of GROUPS) {
+    const mine = list.filter((a) => statuses.includes(a.status))
+      .sort((x, y) => (key === 'need' ? x.since - y.since : (y.since || 0) - (x.since || 0)) || x.id.localeCompare(y.id));
+    let g = groupNodes.get(key);
+    if (!g) {
+      const section = el('section', `group ${key}`);
+      const h = el('h2', '', title);
+      const count = h.appendChild(el('span'));
+      const box = el('div', 'list');
+      section.append(h, box);
+      groupNodes.set(key, g = { section, count, box });
+    }
+    if (!mine.length) { g.section.remove(); g.box.replaceChildren(); continue; }
+    setText(g.count, String(mine.length));
+    // Move only what is out of place, so focus and clicks survive updates.
+    mine.forEach((a, i) => {
+      const node = drawRow(a);
+      if (g.box.children[i] !== node) g.box.insertBefore(node, g.box.children[i] || null);
+    });
+    while (g.box.children.length > mine.length) g.box.lastChild.remove();
+    if (root.children[at] !== g.section) root.insertBefore(g.section, root.children[at] || null);
+    at++;
+  }
+  const ids = new Set(all.map((a) => a.id));
+  for (const id of rows.keys()) if (!ids.has(id)) { rows.delete(id); open.delete(id); }
+  const banner = $('banner');
+  const text = !connected ? '和儀表板服務斷線了，畫面停在最後一次更新。正在重新連線…' : state.demo ? '這是示範資料，不是你真正的 agent。' : '';
+  setText(banner, text);
+  banner.hidden = !text;
+}
+
+// --- notifications -------------------------------------------------------
+let notifyOn = localStorage.getItem('notify') === '1' && 'Notification' in window && Notification.permission === 'granted';
+const drawNotify = () => {
+  $('notify').setAttribute('aria-pressed', String(notifyOn));
+  $('notify').textContent = notifyOn ? '通知已開啟' : '通知我';
+};
+if (!('Notification' in window)) $('notify').hidden = true;
+$('notify').title = '有 agent 等你處理、出錯或完成時，跳出桌面通知';
+$('notify').addEventListener('click', async () => {
+  if (!notifyOn && (await Notification.requestPermission()) !== 'granted') {
+    $('notify').textContent = '瀏覽器封鎖了通知';
+    return;
+  }
+  notifyOn = !notifyOn;
+  localStorage.setItem('notify', notifyOn ? '1' : '0');
+  drawNotify();
+});
+drawNotify();
+
+function notifyChanges(before, after) {
+  if (!notifyOn || !before) return;
+  const old = new Map(before.agents.map((a) => [a.id, a]));
+  for (const a of after.agents) {
+    const prev = old.get(a.id);
+    if (!['waiting', 'error', 'done'].includes(a.status) || (prev?.status === a.status && prev.since === a.since)) continue;
+    const n = new Notification(`${a.name || platformName(a.platform)}：${STATUS[a.status][0]}`, { body: a.message || a.task || '', tag: a.id });
+    n.onclick = () => { window.focus(); n.close(); };
+  }
+}
+
+// --- live data -----------------------------------------------------------
+const stream = new EventSource('/api/stream');
+stream.onmessage = (e) => {
+  const next = JSON.parse(e.data);
+  skew = next.now - Date.now();
+  connected = true;
+  notifyChanges(state, next);
+  state = next;
+  render();
+};
+stream.onerror = () => {
+  connected = false;
+  if (state) render(); else $('headline').textContent = '連不上儀表板服務';
+};
+setInterval(render, 15_000);
+
+// --- legend and tooltip --------------------------------------------------
+for (const s of ['working', 'waiting', 'error', 'done', 'idle', 'offline']) {
+  const li = el('li');
+  const sw = el('span', 'swatch');
+  sw.dataset.s = s;
+  li.append(sw, STATUS[s][0]);
+  $('legend').append(li);
+}
+document.addEventListener('pointermove', (e) => {
+  const tip = $('tip');
+  const text = e.target.dataset?.tip;
+  tip.hidden = !text;
+  if (!text) return;
+  tip.textContent = text;
+  tip.style.left = `${Math.max(8, Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8))}px`;
+  tip.style.top = `${e.clientY > 60 ? e.clientY - 40 : e.clientY + 20}px`;
+});
+
+// --- setup dialog --------------------------------------------------------
+async function openSetup() {
+  $('setup').showModal();
+  const res = await fetch('/api/setup').catch(() => null);
+  if (!res?.ok) { $('public-note').textContent = '讀不到設定，請確認儀表板服務還在執行。'; return; }
+  const s = await res.json();
+  const url = s.publicUrl || 'https://<你的公開網址>';
+  $('public-note').textContent = s.publicUrl
+    ? `它們在雲端執行，會透過 ${s.publicUrl} 回報到這裡。`
+    : `它們在雲端執行，連不到你電腦上的 localhost。先用通道（例如 cloudflared）把連接埠 ${s.port} 開成 HTTPS 網址，再填進 config.json 的 publicUrl 並重新啟動。`;
+  $('s-mcp').textContent = `${url}/mcp/${s.reportToken}`;
+  const rule = '開始任務、換到下一步、需要我決定或核准、完成、失敗時';
+  const fields = 'platform 填你是誰（duet、dot 或 muse）；status 用 working、waiting（等我）、done 或 error；task 用一句話寫任務；message 寫你需要我做什麼，或結果是什麼。同時做多件事時，每件事給一個固定的 task_id。不要放密碼或個人敏感資料。';
+  $('s-mcp-prompt').textContent = `從現在起，${rule}，都呼叫 report_status 工具更新我的 agent 儀表板。${fields}`;
+  $('s-http-prompt').textContent = `從現在起，${rule}，都用 HTTP POST 更新我的 agent 儀表板。${fields}\n\ncurl -X POST '${url}/report/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","status":"working","task":"整理報價單"}'`;
+}
+$('open-setup').addEventListener('click', openSetup);
+$('close-setup').addEventListener('click', () => $('setup').close());
+$('setup').addEventListener('click', async (e) => {
+  const id = e.target.dataset?.copy;
+  if (!id) return;
+  let done = true;
+  try { await navigator.clipboard.writeText($(id).textContent); }
+  catch { getSelection().selectAllChildren($(id)); done = false; }
+  e.target.textContent = done ? '已複製' : '已選取';
+  setTimeout(() => { e.target.textContent = '複製'; }, 1500);
+});

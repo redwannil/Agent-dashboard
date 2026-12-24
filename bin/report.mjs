@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Called by Claude Code / Codex hooks. It must never slow down or break the
+// agent, so it prints nothing, gives up fast and always exits 0.
+import { loadConfig, loadTokens } from '../src/config.mjs';
+import { slimHook } from '../src/hooks.mjs';
+
+try {
+  const chunks = [];
+  for await (const c of process.stdin) chunks.push(c);
+  const body = slimHook(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  await fetch(`http://127.0.0.1:${loadConfig().port}/hook?platform=${encodeURIComponent(process.argv[2])}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${loadTokens().report}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(1000),
+  });
+} catch { /* the dashboard is not running */ }
+process.exit(0);

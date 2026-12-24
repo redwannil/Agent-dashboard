@@ -1,0 +1,67 @@
+// Minimal stateless MCP server (Streamable HTTP, JSON responses) with one tool.
+import { STATUSES } from './store.mjs';
+
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+export const TOOL = {
+  name: 'report_status',
+  title: '回報 agent 狀態',
+  description: 'Report what you are doing to the user\'s agent dashboard. Call it when you start a task, '
+    + 'when you move to a new step, when you need the user (status "waiting"), and when you finish or fail.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      platform: { type: 'string', description: 'Which agent you are: "duet", "dot", "muse", or another short name.' },
+      status: { type: 'string', enum: STATUSES, description: 'waiting = blocked on the user.' },
+      task: { type: 'string', description: 'The task, in one short line.' },
+      task_id: { type: 'string', description: 'A stable id per task, only if you run several tasks at once.' },
+      message: { type: 'string', description: 'What you need from the user, or the result.' },
+      progress: { type: 'number', minimum: 0, maximum: 100, description: 'Percent complete, only if you know it.' },
+      url: { type: 'string', description: 'Link where the user can open this task.' },
+    },
+    required: ['platform', 'status', 'task'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+
+/** Normalises a report from a cloud agent (MCP tool call or HTTP POST). */
+export function externalReport(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new TypeError('expected a JSON object');
+  return {
+    platform: b.platform, key: b.task_id, name: b.name, status: b.status, task: b.task, activity: b.activity,
+    // A new status without a message must not show the previous one's message.
+    message: b.message ?? (b.status ? null : undefined),
+    progress: b.progress ?? (b.status && b.status !== 'working' ? null : undefined),
+    url: b.url, source: 'report',
+  };
+}
+
+/** Returns the JSON-RPC response, or null for a notification. */
+export function handleMcp(msg, store) {
+  const ok = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
+  const err = (code, message) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return err(-32600, 'Invalid Request');
+  if (msg.id === undefined) return null;
+  switch (msg.method) {
+    case 'initialize': {
+      const want = msg.params?.protocolVersion;
+      return ok({
+        protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[0],
+        capabilities: { tools: {} },
+        serverInfo: { name: 'agent-dashboard', version: '0.1.0' },
+      });
+    }
+    case 'ping': return ok({});
+    case 'tools/list': return ok({ tools: [TOOL] });
+    case 'tools/call': {
+      if (msg.params?.name !== TOOL.name) return err(-32602, 'Unknown tool');
+      try {
+        const a = store.report(externalReport(msg.params.arguments));
+        return ok({ content: [{ type: 'text', text: `Recorded: ${a.id} is ${a.status}.` }] });
+      } catch (e) {
+        return ok({ isError: true, content: [{ type: 'text', text: e.message }] });
+      }
+    }
+    default: return err(-32601, 'Method not found');
+  }
+}
