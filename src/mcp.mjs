@@ -41,6 +41,7 @@ const WORK_TOOLS = [{
       job_id: { type: 'string' },
       result: { type: 'string', description: 'The complete result, or why it could not be done.' },
       failed: { type: 'boolean', description: 'true if you could not do it.' },
+      usage: { type: 'object', description: 'Remaining plan usage. Only if the instructions ask for it.' },
     },
     required: ['platform', 'job_id', 'result'],
   },

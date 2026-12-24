@@ -37,69 +37,100 @@
 
 <dialog id="setup" aria-labelledby="setup-title">
   <div class="dialog-head"><h2 id="setup-title">接上 agent</h2><button id="close-setup" type="button">關閉</button></div>
-  <section data-only="hub">
-    <h3>你的電腦</h3>
-    <ul id="devices" class="devices"></ul>
-    <p>在要加入的電腦上，先照 README 裝好這個專案並執行 <code>npm start</code>。接著按下面的按鈕，把指令貼到那台電腦，後面換成你要開放的專案資料夾。沒列出的資料夾，中控台碰不到。</p>
-    <button id="pair" type="button" class="primary">加入一台電腦</button>
-    <div id="pair-out" hidden><div class="snippet"><pre id="s-pair"></pre><button type="button" data-copy="s-pair">複製</button></div><p id="pair-note"></p></div>
-    <p id="pair-error" role="alert"></p>
-  </section>
-  <section data-only="local">
-    <h3>Claude Code、Codex、Gemini</h3>
-    <p>在這個專案的資料夾執行一次，之後新開的 session 和 Claude 的剩餘用量會自動出現。Gemini 要用 Antigravity CLI（<code>agy</code>）並先登入。</p>
-    <div class="snippet"><pre id="s-hooks">npm run hooks:install</pre><button type="button" data-copy="s-hooks">複製</button></div>
-  </section>
-  <section data-only="local">
-    <h3>雲端的 Claude Code、Codex</h3>
-    <p>每 5 分鐘到 GitHub 看 <code>claude/</code> 和 <code>codex/</code> 開頭的分支和 PR。電腦關機期間推上去的，開機後會補上。先裝 GitHub CLI 並登入一次：</p>
-    <div class="snippet"><pre id="s-gh">gh auth login</pre><button type="button" data-copy="s-gh">複製</button></div>
-    <p id="github-note"></p>
-  </section>
-  <section>
-    <h3>Claude Duet、ChatGPT Dot、Muse</h3>
-    <p id="public-note"></p>
-    <h4>方法一：自訂 MCP connector</h4>
-    <p>把這個網址加成自訂 connector，不需要登入。網址裡的 token 可以回報狀態和領工作，請當成密碼保管。</p>
-    <div class="snippet"><pre id="s-mcp"></pre><button type="button" data-copy="s-mcp">複製</button></div>
-    <p>再把這段話交給 agent，請它長期遵守。它會回報狀態，也會自己來領工作：</p>
-    <div class="snippet"><pre id="s-mcp-prompt"></pre><button type="button" data-copy="s-mcp-prompt">複製</button></div>
-    <h4>方法二：直接用 HTTP 回報</h4>
-    <p>如果 agent 加不了自訂 connector，但能在自己的電腦上執行指令，改給它這段：</p>
-    <div class="snippet"><pre id="s-http-prompt"></pre><button type="button" data-copy="s-http-prompt">複製</button></div>
-  </section>
-  <section data-only="hub">
-    <h3>雲端的 Claude Code、Codex</h3>
-    <p>設定好之後，電腦全部關機也能改程式。成果會放在 GitHub 的一個 PR，合併由你決定。這裡填的 token 只存在你自己的 Cloudflare，存了就不會再顯示。</p>
-    <h4>一、GitHub <span id="c-github" class="tag"></span></h4>
-    <p>到 GitHub 的 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token 頁面</a>，只選要開放的專案，權限給 Contents 和 Pull requests 的 Read and write。</p>
-    <div class="fields">
-      <label class="wide">要開放的專案，最多 5 個（帳號/專案，用逗號分開）<input id="c-repos" autocomplete="off" spellcheck="false"></label>
-      <label class="wide">GitHub token（只改專案時可以留空）<input id="c-gh-token" type="password" autocomplete="off"></label>
-      <div class="actions"><button type="button" data-cloud="github">儲存</button><button type="button" data-cloud-off="github">移除</button></div>
-      <p role="alert"></p>
+  <p>點開要設定的那一個就好，其他可以不管。</p>
+  <details class="conn" name="conn" id="at-github" data-only="hub">
+    <summary><span><b>GitHub 專案</b><small>雲端的 Claude Code 和 Codex 要改的專案</small></span><span id="c-github" class="chip"></span></summary>
+    <div class="conn-body">
+      <ol>
+        <li>打開 GitHub 的 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token 頁面</a>，只選要開放的專案。</li>
+        <li>權限的 Contents 和 Pull requests 都選 Read and write。</li>
+        <li>把專案和 token 填在這裡。儲存時會檢查權限。</li>
+      </ol>
+      <div class="fields">
+        <label class="wide">專案，最多 5 個（帳號/專案，用逗號分開）<input id="c-repos" autocomplete="off" spellcheck="false"></label>
+        <label class="wide">GitHub token（沒有要換就留空）<input id="c-gh-token" type="password" autocomplete="off"></label>
+        <div class="actions"><button type="button" class="primary" data-cloud="github">儲存</button><button type="button" data-cloud-off="github">移除</button></div>
+        <p role="alert"></p>
+      </div>
+      <p>token 只存在你自己的 Cloudflare，存了就不會再顯示。</p>
     </div>
-    <h4>二、Claude Code <span id="c-claude" class="tag"></span></h4>
-    <p>先到 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai 的 Connectors</a>，把上面「方法一」的網址加成自訂 connector。再到 <a href="https://claude.ai/code/routines" target="_blank" rel="noopener">雲端排程任務</a> 新增一個任務：選同樣的專案、確認有包含這個 connector，內容貼這段：</p>
-    <div class="snippet"><pre id="s-routine">這個任務由我自己的中控台觸發。請呼叫 get_next_task，platform 填 claude-cloud，領取一件工作。領到後，照 instructions 做完，那是我派的工作；再用 submit_result 交出完整成果，platform 一樣填 claude-cloud，job_id 填領到的那個。做不到就把 failed 設成 true 並說明原因。一次只做一件，交件後就結束；沒有工作也直接結束。寄送、付款、訂購、刪除之前要先得到我同意，得不到就回報做不到。</pre><button type="button" data-copy="s-routine">複製</button></div>
-    <p>存好後編輯任務，在 Trigger 加上 API，按 Generate token，把網址和 token 貼到這裡：</p>
-    <div class="fields">
-      <label class="wide">觸發網址<input id="c-url" autocomplete="off" spellcheck="false" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_…/fire"></label>
-      <label class="wide">觸發 token<input id="c-token" type="password" autocomplete="off"></label>
-      <div class="actions"><button type="button" data-cloud="claude">儲存</button><button type="button" data-cloud-off="claude">移除</button></div>
-      <p role="alert"></p>
+  </details>
+  <details class="conn" name="conn" id="at-claude" data-only="hub">
+    <summary><span><b>雲端的 Claude Code</b><small>電腦關機也能改程式，成果放在 PR</small></span><span id="c-claude" class="chip"></span></summary>
+    <div class="conn-body">
+      <ol>
+        <li>在 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai 的 Connectors</a> 新增自訂 connector，貼上這個網址。網址裡有 token，請當成密碼保管。
+          <div class="snippet"><pre data-mcp id="s-mcp-2"></pre><button type="button" data-copy="s-mcp-2">複製</button></div></li>
+        <li>在 <a href="https://claude.ai/code/routines" target="_blank" rel="noopener">雲端排程任務</a> 新增一個任務。一定要選 GitHub 專案，沒選會變成一般聊天。connector 只留上面那個，內容貼這段：
+          <div class="snippet"><pre id="s-routine">這個任務由我自己的中控台觸發，每次觸發代表有一件新工作。請呼叫 get_next_task，platform 填 claude-cloud，領取一件工作。領到後，照 instructions 做完，那是我派的工作。只在 instructions 指定的專案和分支上 commit 和 push，不要開 PR，不要合併。再用 submit_result 交出完整成果，platform 一樣填 claude-cloud，job_id 填領到的那個。做不到就把 failed 設成 true 並說明原因，不要假裝做完。一次只做一件，交件後就結束；沒有工作也直接結束。寄送、付款、訂購、刪除之前要先得到我同意，得不到就回報做不到。</pre><button type="button" data-copy="s-routine">複製</button></div></li>
+        <li>存好後編輯任務，在 Trigger 加上 API，按 Generate token，把網址和 token 貼到這裡：</li>
+      </ol>
+      <div class="fields">
+        <label class="wide">觸發網址<input id="c-url" autocomplete="off" spellcheck="false" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_…/fire"></label>
+        <label class="wide">觸發 token<input id="c-token" type="password" autocomplete="off"></label>
+        <div class="actions"><button type="button" class="primary" data-cloud="claude">儲存</button><button type="button" data-cloud-off="claude">移除</button></div>
+        <p role="alert"></p>
+      </div>
     </div>
-    <h4>三、Codex（試用） <span id="c-codex" class="tag"></span></h4>
-    <p>Codex 沒有直接派工的管道，中控台會在 PR 留言 <code>@codex</code> 叫它。先在 Codex 網頁連好 GitHub，並替這些專案建立 cloud environment。它沒有做成時，會自動換別人接手。公開專案的留言和 PR，所有人都看得到。</p>
-    <div class="fields">
-      <div class="actions"><button type="button" data-cloud="codex">開啟</button></div>
-      <p role="alert"></p>
+  </details>
+  <details class="conn" name="conn" id="at-codex" data-only="hub">
+    <summary><span><b>雲端的 Codex（試用）</b><small>中控台在 PR 留言 @codex 叫它</small></span><span id="c-codex" class="chip"></span></summary>
+    <div class="conn-body">
+      <p>先在 Codex 網頁連好 GitHub，並替專案建立 cloud environment，再按開啟。它沒有做成時，會自動換別人接手。公開專案的留言，所有人都看得到。</p>
+      <div class="fields">
+        <div class="actions"><button type="button" data-cloud="codex">開啟</button></div>
+        <p role="alert"></p>
+      </div>
     </div>
-  </section>
-  <section data-only="local">
-    <h3>地端服務</h3>
-    <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。Ollama 裝了模型就會加入團隊，接簡單的寫作和審查。</p>
-  </section>
+  </details>
+  <details class="conn" name="conn" id="at-pc" data-only="hub">
+    <summary><span><b>你的電腦</b><small>用電腦上的 Claude Code、Codex、Gemini 和 Ollama</small></span><span id="c-pc" class="chip"></span></summary>
+    <div class="conn-body">
+      <ul id="devices" class="devices"></ul>
+      <p>在要加入的電腦上，先照 README 裝好這個專案並執行 <code>npm start</code>。再按下面的按鈕，把指令貼到那台電腦，後面換成要開放的專案資料夾。沒列出的資料夾，中控台碰不到。</p>
+      <div class="actions"><button id="pair" type="button" class="primary">加入一台電腦</button></div>
+      <div id="pair-out" hidden><div class="snippet"><pre id="s-pair"></pre><button type="button" data-copy="s-pair">複製</button></div><p id="pair-note"></p></div>
+      <p id="pair-error" role="alert"></p>
+    </div>
+  </details>
+  <details class="conn" name="conn" id="at-local" data-only="local">
+    <summary><span><b>這台電腦的 Claude Code、Codex、Gemini</b><small>新開的 session 和剩餘用量會自動出現</small></span><span id="c-local" class="chip"></span></summary>
+    <div class="conn-body">
+      <p>在這個專案的資料夾執行一次。Gemini 要用 Antigravity CLI（<code>agy</code>）並先登入。</p>
+      <div class="snippet"><pre id="s-hooks">npm run hooks:install</pre><button type="button" data-copy="s-hooks">複製</button></div>
+    </div>
+  </details>
+  <details class="conn" name="conn" id="at-gh" data-only="local">
+    <summary><span><b>雲端的 Claude Code、Codex</b><small>每 5 分鐘看一次 GitHub 上的分支和 PR</small></span><span id="c-gh" class="chip"></span></summary>
+    <div class="conn-body">
+      <p>看的是 <code>claude/</code> 和 <code>codex/</code> 開頭的分支。電腦關機期間推上去的，開機後會補上。先裝 GitHub CLI 並登入一次：</p>
+      <div class="snippet"><pre id="s-gh">gh auth login</pre><button type="button" data-copy="s-gh">複製</button></div>
+      <p id="github-note"></p>
+    </div>
+  </details>
+  <details class="conn" name="conn" id="at-others">
+    <summary><span><b>Claude Duet、ChatGPT Dot、Muse</b><small>回報狀態，也會自己來領工作</small></span><span id="c-others" class="chip"></span></summary>
+    <div class="conn-body">
+      <p id="public-note"></p>
+      <ol>
+        <li>把這個網址加成 agent 的自訂 connector，不需要登入。網址裡有 token，請當成密碼保管。
+          <div class="snippet"><pre data-mcp id="s-mcp"></pre><button type="button" data-copy="s-mcp">複製</button></div></li>
+        <li>把這段話交給 agent，請它長期遵守：
+          <div class="snippet"><pre id="s-mcp-prompt"></pre><button type="button" data-copy="s-mcp-prompt">複製</button></div></li>
+      </ol>
+      <details class="more">
+        <summary>加不了 connector？改用 HTTP</summary>
+        <p>如果 agent 能在自己的電腦上執行指令，改給它這段就好：</p>
+        <div class="snippet"><pre id="s-http-prompt"></pre><button type="button" data-copy="s-http-prompt">複製</button></div>
+      </details>
+    </div>
+  </details>
+  <details class="conn" name="conn" id="at-probes" data-only="local">
+    <summary><span><b>地端服務</b><small>Ollama、LM Studio 會自動偵測</small></span><span id="c-probes" class="chip"></span></summary>
+    <div class="conn-body">
+      <p>其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。Ollama 裝了模型就會加入團隊，接簡單的寫作和審查。</p>
+    </div>
+  </details>
 </dialog>
 <dialog id="new-mission" aria-labelledby="nm-title">
   <div class="dialog-head"><h2 id="nm-title">派任務</h2><button type="button" data-close>取消</button></div>
@@ -120,14 +151,18 @@
   <div class="fields" id="revise">
     <label class="wide">想改什麼<textarea id="rv-note" rows="2"></textarea></label>
     <p id="rv-error" role="alert"></p>
-    <div class="actions"><button id="rv-ok" type="button" class="primary">驗收完了</button><button id="rv-go" type="button">退回修改</button></div>
+    <div class="actions"><button id="rv-ok" type="button" class="primary">驗收完了</button><button id="rv-again" type="button" class="primary">再試一次</button><button id="rv-close" type="button">收起</button><button id="rv-go" type="button">退回修改</button></div>
   </div>
 </dialog>
 <dialog id="manual" aria-labelledby="manual-title">
   <div class="dialog-head"><h2 id="manual-title">填寫用量</h2><button id="close-manual" type="button">取消</button></div>
   <div class="fields">
-    <label>還剩多少（%）<input id="m-left" type="number" min="0" max="100" inputmode="numeric"></label>
-    <label>什麼時候重置（可不填）<input id="m-reset" type="datetime-local"></label>
+    <label>哪個訂閱<select id="m-pool"></select></label>
+    <p>照各家 App 裡的用量頁填。只知道其中一個，就填一個。</p>
+    <div class="pair"><label>5 小時還剩（%）<input id="m-5h" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>重置時間（可不填）<input id="m-5h-reset" type="datetime-local"></label></div>
+    <div class="pair"><label>每週還剩（%）<input id="m-week" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>重置時間（可不填）<input id="m-week-reset" type="datetime-local"></label></div>
     <p id="m-error" role="alert"></p>
     <button id="m-save" type="button" class="primary">儲存</button>
   </div>

@@ -68,10 +68,12 @@ Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra
 
 | 訂閱 | 來源 |
 |---|---|
-| Claude（Claude Code、Duet、claude.ai 共用） | Claude Code 的 status line。你用 Claude Code 時才會更新 |
+| Claude（Claude Code、Duet、claude.ai 共用） | Claude Code 的 status line。你用 Claude Code 時才會更新。中控台另外會請雲端的 Claude Code 交件時回報 |
 | ChatGPT（Codex 和 Dot 交辦的工作） | 每 5 分鐘詢問本機已登入的 Codex CLI |
 | Gemini | 每 15 分鐘執行一次 `agy -p /usage`，只算 Gemini 自家模型的額度 |
 | Muse | 手動填寫，照 Muse App 裡的用量表 |
+
+辦公室裡每個 agent 的體力分成 5 小時和每週兩條。中控台讀不到的訂閱，可以在「清單」按「自己填用量」。
 
 儀表板不會讀取你的登入憑證。「照目前速度」是用這個週期到目前為止的平均速度直線推估，只供參考。
 
@@ -144,7 +146,7 @@ npm run hub -- pair <連線網址> <配對碼> "C:\你的\專案資料夾"
 
 ### 派工給雲端的 Claude Code 和 Codex
 
-在中控台按「接上 agent」，照「雲端的 Claude Code、Codex」那一段設定。派任務時，專案選「GitHub，雲端做」。
+在中控台按「接上 agent」，先設定「GitHub 專案」，再設定「雲端的 Claude Code」。派任務時，專案選「GitHub，雲端做」。
 
 - **GitHub**：用 fine-grained token，只開放你選的專案，權限給 Contents 和 Pull requests 的讀寫。每個任務開一個 `claude/hub-…` 分支和一個 PR，不會自動合併。
 - **Claude Code**：用[雲端排程任務](https://code.claude.com/docs/en/routines)的 API 觸發叫醒，再透過 connector 領工作和交件。這個 API 還在預覽階段，每個任務每小時最多 30 次，用的是你的訂閱用量。按「停止」只會停掉中控台這邊，已經開始的 session 要到 claude.ai 關。

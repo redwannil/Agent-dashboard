@@ -2,7 +2,7 @@
 // computers and the cloud agents, and sleeps in between.
 import { DurableObject } from 'cloudflare:workers';
 import { Store } from '../src/store.mjs';
-import { Usage } from '../src/usage.mjs';
+import { Usage, cloudWindows } from '../src/usage.mjs';
 import { DEFAULT_MEMBERS } from '../src/plan.mjs';
 import { handleMcp, externalReport } from '../src/mcp.mjs';
 import { Engine } from './engine.mjs';
@@ -12,6 +12,8 @@ const DAY = 24 * 3600_000;
 const PAIR_MS = 10 * 60_000;
 const OFFLINE_MS = 3 * 60_000; // a short break in the connection is not worth showing
 const MAX_BODY = 256 * 1024;
+// Costs the session two calls, so it is asked for only when the numbers are old.
+const ASK_USAGE = '\n\n---\n交件時順便回報剩餘用量。拿不到就略過，不要另外花時間，也不要寫進 result：如果有 get_session 和 list_events 這兩個工具，先不帶參數呼叫 get_session 取得這個 session 的 id，再呼叫 list_events（kinds 填 ["rate_limit_event"]，limit 填 100），把最新一筆裡的 unifiedWindows 原樣放進 submit_result 的 usage。';
 const CLOUD = DEFAULT_MEMBERS.filter((m) => m.type === 'cloud').map((m) => m.id);
 
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -151,7 +153,11 @@ export class Hub extends DurableObject {
 
   team = {
     claim: (platform) => {
-      if (platform === 'claude-cloud') return this.engine.claim(platform);
+      if (platform === 'claude-cloud') {
+        const job = this.engine.claim(platform);
+        if (job && !(this.usage.pools.claude?.updatedAt > Date.now() - 10 * 60_000)) job.instructions += ASK_USAGE;
+        return job;
+      }
       if (!CLOUD.includes(platform)) throw new TypeError(`unknown platform: use ${CLOUD.join(', ')}`);
       this.meta.polls[platform] = Date.now();
       this.put('meta', this.meta);
@@ -274,11 +280,21 @@ export class Hub extends DurableObject {
     const body = await readJson(req);
     if (m[1] === 'mcp') {
       const out = handleMcp(body, { report: (r) => this.outside(r) }, this.team);
+      if (body?.method === 'tools/call') this.takeUsage(body.params?.arguments?.usage);
       return out ? json(out) : new Response(null, { status: 202 });
     }
+    this.takeUsage(body?.usage);
     if (m[1] === 'task') return json({ task: this.team.claim(body.platform) });
     if (m[1] === 'result') { this.team.submit(body); return json({ ok: true }); }
     return json({ ok: true, id: this.outside(externalReport(body)).id });
+  }
+
+  /** A cloud session of Claude Code knows what is left of the plan. */
+  takeUsage(u) {
+    const w = u && cloudWindows(u);
+    if (!w?.length) return;
+    this.usage.set('claude', w, 'cloud');
+    this.engine.advanceAll();
   }
 
   /** Reports from outside may not pose as a mission. */

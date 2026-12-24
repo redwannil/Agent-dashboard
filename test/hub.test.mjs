@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { cloudWindows } from '../src/usage.mjs';
 import { Engine } from '../hub/engine.mjs';
 import { DEFAULT_MEMBERS } from '../src/plan.mjs';
 
@@ -145,4 +146,13 @@ test('hub: repository work goes to the cloud agents only, and waits for the diff
   w.online.clear();
   const f = w.engine.create({ goal: 'G', device: 'pc', folder: 'app', split: false });
   assert.equal(f.steps[0].status, 'todo');
+});
+
+test('usage from a cloud session: both limits, and nothing it should not believe', () => {
+  const now = Date.parse('2026-12-24T09:45:00Z');
+  const at = (min) => now / 1000 + min * 60;
+  assert.deepEqual(cloudWindows({ five_hour: { utilization: 0.25, resetsAt: at(60) }, seven_day: { utilization: 0.5, resetsAt: at(5000) } }, now),
+    [{ minutes: 300, used: 25, resetsAt: now + 3_600_000 }, { minutes: 10_080, used: 50, resetsAt: now + 300_000_000 }]);
+  assert.equal(cloudWindows(JSON.stringify({ unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: at(60) } } }), now)[0].used, 25);
+  for (const bad of [null, 'x', 'null', {}, { five_hour: { utilization: '1', resetsAt: at(60) } }, { five_hour: { utilization: 0.2 } }, { five_hour: { utilization: 0.2, resetsAt: at(-1) } }, { five_hour: { utilization: 0.2, resetsAt: at(9999) } }]) assert.deepEqual(cloudWindows(bad, now), []);
 });

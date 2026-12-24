@@ -74,13 +74,10 @@ function makeDesk(el, id, name, onClick) {
   const lv = el('span', 'lv');
   plate.append(title, lv);
   const mood = el('span', 'mood');
-  const hp = el('span', 'hp');
-  const fill = el('i');
-  hp.append(fill);
-  const hpText = el('span', 'hp-text');
-  root.append(bubble, scene, plate, mood, hp, hpText);
+  const hp = el('span', 'stamina');
+  root.append(bubble, scene, plate, mood, hp);
   root.addEventListener('click', onClick);
-  return { root, bubble, lv, mood, hp, fill, hpText };
+  return { root, bubble, lv, mood, hp };
 }
 
 export function drawOffice(box, state, h) {
@@ -95,7 +92,7 @@ export function drawOffice(box, state, h) {
   setText(me.bubble, turn ? `${turn} 件等你` : '');
   setText(me.mood, turn ? '先處理最上面那件' : '沒有事要處理');
   setText(me.lv, '');
-  me.hp.hidden = me.hpText.hidden = true;
+  me.hp.hidden = true;
   for (const m of state.members) {
     const d = place(m.id, m.name, () => h.openMember(m.id, d.root.dataset.mood));
     const s = moodOf(m, state, h);
@@ -104,11 +101,20 @@ export function drawOffice(box, state, h) {
     setText(d.mood, MOOD[s.mood] + (s.mood === 'working' && s.count > 1 ? `（${s.count} 件）` : ''));
     setText(d.lv, `Lv ${level(m.xp)}`);
     d.lv.title = `${m.xp} 經驗值，驗收過的成果才會增加`;
-    const left = m.pool ? h.left(m.pool) : null;
-    d.hp.hidden = left === null;
-    setText(d.hpText, !m.pool ? '不耗訂閱用量' : left === null ? '體力未知' : `體力 ${Math.round(left)}%`);
-    d.fill.style.width = `${left ?? 0}%`;
-    d.hp.className = `hp${left <= 5 ? ' out' : left <= 20 ? ' low' : ''}`;
+    // One bar per limit of the plan: usually five hours and a week.
+    const bars = m.pool ? h.stamina(m.pool) : [];
+    const sig = JSON.stringify([m.pool, bars]);
+    if (d.hp.dataset.sig === sig) continue;
+    d.hp.dataset.sig = sig;
+    d.hp.replaceChildren(...(m.pool ? bars.map(({ name, left, tip }) => {
+      const row = el('span', 'hp-row');
+      const bar = el('span', `hp${left === null ? ' none' : left <= 5 ? ' out' : left <= 20 ? ' low' : ''}`);
+      bar.append(el('i'));
+      bar.firstChild.style.width = `${left ?? 0}%`;
+      row.append(el('span', '', name), bar, el('span', '', left === null ? '未知' : `${Math.round(left)}%`));
+      row.title = tip;
+      return row;
+    }) : [el('span', '', '不耗訂閱用量')]));
   }
 }
 
@@ -149,8 +155,11 @@ const MISSION = { running: '進行中', done: '完成', undecided: '要你決定
 
 export function drawMissions(box, state, h) {
   const { el } = h;
-  const list = state.missions.filter((m) => m.status === 'running' || !m.accepted).slice(0, 4);
-  const sig = JSON.stringify([list, state.members.map((m) => m.name)]);
+  // The board holds what runs or needs a decision; the rest is one folded list.
+  const live = (m) => m.status === 'running' || h.waiting(m.id);
+  const list = state.missions.filter(live);
+  const past = state.missions.filter((m) => !live(m));
+  const sig = JSON.stringify([list, past.map((m) => [m.id, m.status]), h.pastOpen(), state.members.map((m) => m.name)]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   const hadFocus = box.contains(document.activeElement);
@@ -158,10 +167,14 @@ export function drawMissions(box, state, h) {
   box.replaceChildren(...list.map((m) => {
     const card = el('article', 'mission');
     const head = el('div', 'mission-head');
-    const b = el('button', '', m.status === 'running' ? '停止' : '看成果');
-    b.type = 'button';
-    b.addEventListener('click', () => (m.status === 'running' ? h.stop(m.id, b) : h.openMission(m.id)));
-    head.append(el('h3', '', m.goal.split('\n')[0]), el('span', 'tag', MISSION[m.status]), b);
+    const button = (text, act) => {
+      const b = el('button', '', text);
+      b.type = 'button';
+      b.addEventListener('click', () => act(m.id, b));
+      return b;
+    };
+    head.append(el('h3', '', m.goal.split('\n')[0]), el('span', 'tag', MISSION[m.status]),
+      ...(m.status === 'running' ? [button('停止', h.stop)] : m.status === 'failed' ? [button('看詳情', h.openMission), button('收起', h.close)] : [button('看成果', h.openMission)]));
     // Column = longest path from the start, so parallel steps stack up.
     const depth = new Map();
     for (const s of m.steps) depth.set(s.id, Math.max(-1, ...s.deps.map((d) => depth.get(d) ?? -1)) + 1);
@@ -184,10 +197,30 @@ export function drawMissions(box, state, h) {
     if (m.error) card.append(el('p', 'fine', m.error));
     return card;
   }));
+  if (past.length) {
+    const box2 = el('section');
+    const fold = el('button', 'fold', '過去的任務');
+    fold.type = 'button';
+    fold.setAttribute('aria-expanded', String(h.pastOpen()));
+    fold.append(el('span', '', `${past.length} 個，${h.pastOpen() ? '收起' : '展開'}`));
+    fold.addEventListener('click', h.togglePast);
+    box2.append(fold);
+    if (h.pastOpen()) {
+      const ul = box2.appendChild(el('ul', 'past'));
+      for (const m of past) {
+        const b = el('button', '', '看詳情');
+        b.type = 'button';
+        b.addEventListener('click', () => h.openMission(m.id));
+        const li = ul.appendChild(el('li'));
+        li.append(el('span', '', m.goal.split('\n')[0]), el('span', 'tag', `${m.accepted && m.status === 'done' ? '已驗收' : MISSION[m.status]}　${new Date(m.createdAt).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })}`), b);
+      }
+    }
+    box.append(box2);
+  }
   // Bring the latest activity into view when the flow is wider than the page.
   for (const f of box.querySelectorAll('.flow')) {
     const active = [...f.querySelectorAll('.step[data-st="running"]')].at(-1)?.parentElement ?? f.lastElementChild;
     if (active) f.scrollLeft = active.offsetLeft - f.offsetLeft - f.clientWidth + active.offsetWidth + 40;
   }
-  if (hadFocus) box.querySelector('button')?.focus();
+  if (hadFocus) (box.querySelector('.fold[aria-expanded=true]') || box.querySelector('button'))?.focus();
 }

@@ -28,7 +28,7 @@ export class Usage extends EventEmitter {
       const used = num(w?.used);
       if (used === null) continue;
       const cur = { name: w.name ? String(w.name).slice(0, 40) : null, minutes: num(w.minutes), used: Math.max(0, Math.min(100, used)), resetsAt: num(w.resetsAt) };
-      if (source === 'statusline') {
+      if (source === 'statusline' || source === 'cloud') {
         // Every open session reports the numbers it saw last, so an idle one
         // can be behind. Usage only grows within a window: keep the newest.
         const prev = old.find((o) => o.minutes === cur.minutes);
@@ -65,6 +65,17 @@ export function claudeWindows(rateLimits) {
   return [['five_hour', 300], ['seven_day', 10_080]].flatMap(([key, minutes]) => {
     const w = rateLimits?.[key];
     return num(w?.used_percentage) === null ? [] : [{ minutes, used: w.used_percentage, resetsAt: num(w.resets_at) && w.resets_at * 1000 }];
+  });
+}
+
+/** What a cloud session of Claude Code sees of the plan (`unifiedWindows`), handed in by an agent: check everything. */
+export function cloudWindows(unified, now = Date.now()) {
+  if (typeof unified === 'string') { try { unified = JSON.parse(unified); } catch { return []; } } // some agents send it as text
+  unified = unified?.unifiedWindows ?? unified;
+  return [['five_hour', 300], ['seven_day', 10_080]].flatMap(([key, minutes]) => {
+    const w = unified?.[key];
+    const resetsAt = num(w?.resetsAt) && w.resetsAt * 1000;
+    return num(w?.utilization) === null || w.utilization < 0 || !(resetsAt > now && resetsAt <= now + (minutes + 5) * 60_000) ? [] : [{ minutes, used: w.utilization * 100, resetsAt }];
   });
 }
 
