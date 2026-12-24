@@ -57,7 +57,8 @@ export class GitHub {
       this.api(`repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=100`),
       ...Object.keys(BRANCHES).map((p) => this.api(`repos/${repo}/git/matching-refs/heads/${p}`)),
     ]);
-    const platformOf = (branch) => BRANCHES[/^([^/]+)\/./.exec(branch)?.[1]];
+    // The hub's own branches already show up as its missions.
+    const platformOf = (branch) => !branch.startsWith('claude/hub-') && BRANCHES[/^([^/]+)\/./.exec(branch)?.[1]];
     // A fork can use any branch name, so only the repository's own count.
     const own = pulls.filter((p) => p.head.repo?.full_name?.toLowerCase() === repo.toLowerCase() && platformOf(p.head.ref));
     const items = [];

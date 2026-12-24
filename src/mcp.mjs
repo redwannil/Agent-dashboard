@@ -28,7 +28,7 @@ const WORK_TOOLS = [{
   name: 'get_next_task',
   title: '領取工作',
   description: 'Ask the user\'s agent team for the next piece of work assigned to you. Returns instructions and a job_id, or says there is none.',
-  inputSchema: { type: 'object', properties: { platform: { type: 'string', enum: ['duet', 'dot', 'muse'], description: 'Which agent you are.' } }, required: ['platform'] },
+  inputSchema: { type: 'object', properties: { platform: { type: 'string', enum: ['duet', 'dot', 'muse', 'claude-cloud'], description: 'Which agent you are.' } }, required: ['platform'] },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 }, {
   name: 'submit_result',
@@ -37,7 +37,7 @@ const WORK_TOOLS = [{
   inputSchema: {
     type: 'object',
     properties: {
-      platform: { type: 'string', enum: ['duet', 'dot', 'muse'] },
+      platform: { type: 'string', enum: ['duet', 'dot', 'muse', 'claude-cloud'] },
       job_id: { type: 'string' },
       result: { type: 'string', description: 'The complete result, or why it could not be done.' },
       failed: { type: 'boolean', description: 'true if you could not do it.' },

@@ -119,3 +119,30 @@ test('hub: with every computer off, a cloud agent that asks for work gets it', (
   w.answer(w.jobs()[0], OK);
   assert.equal(w.engine.get(id).status, 'done');
 });
+
+test('hub: repository work goes to the cloud agents only, and waits for the difference', () => {
+  const w = world({ pc: ['claude-code', 'codex'] });
+  const local = w.engine.members;
+  const cloud = { id: 'claude-cloud', name: 'C', type: 'cloud', wake: 'claude', pool: 'claude', canEdit: true, available: true, devices: [], skills: { code: 3, review: 2 } };
+  w.engine.members = () => [...local(), cloud];
+  const m = w.engine.create({ goal: 'G', repo: 'a/b', split: false });
+  assert.equal(w.jobs().length, 0);
+  assert.equal(m.steps[0].member, 'claude-cloud');
+  assert.equal(w.engine.claim('claude-cloud'), null, 'not before it was called');
+  m.ghBranch = 'claude/hub-x';
+  w.engine.woken(m, m.steps[0]);
+  const job = w.engine.claim('claude-cloud');
+  assert.match(job.instructions, /a\/b 的分支 claude\/hub-x/);
+  w.engine.submit({ platform: 'claude-cloud', job_id: job.job_id, result: '改好了' });
+  assert.equal(m.steps[0].status, 'running');
+  w.engine.finishJob(m.steps[0].job.id, { text: m.steps[0].job.answer, changes: 'DIFF' });
+  const [review] = w.jobs();
+  assert.equal(review.member, 'codex', 'another vendor reviews, on a computer');
+  assert.match(review.prompt, /DIFF/);
+  w.answer(review, OK);
+  assert.equal(w.engine.missions[0].status, 'done');
+  // Work in a folder never goes to the cloud agent.
+  w.online.clear();
+  const f = w.engine.create({ goal: 'G', device: 'pc', folder: 'app', split: false });
+  assert.equal(f.steps[0].status, 'todo');
+});

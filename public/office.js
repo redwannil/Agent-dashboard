@@ -9,6 +9,8 @@ const BODY = [
 const LOOKS = {
   'claude-code': ['#f47230', ['..H......H..', '..H......H..', '..D......D..']],
   codex: ['#00a888', ['............', '...HHHHHH...', '.HHHHHHHHHHH']],
+  'claude-cloud': ['#f47230', ['............', '....HHHHH...', '..HHHHHHHHH.']],
+  'codex-cloud': ['#00a888', ['............', '....HHHHH...', '..HHHHHHHHH.']],
   gemini: ['#3f8f3a', ['.....HH.....', '...HHHHHH...', '.....HH.....']],
   duet: ['#8a74ea', ['............', '..HH....HH..', '..HH....HH..']],
   dot: ['#338ced', ['.....HH.....', '.....HH.....', '.....DD.....']],
