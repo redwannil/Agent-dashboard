@@ -307,7 +307,7 @@ function drawFocus(list) {
 
 // --- remaining usage -----------------------------------------------------
 const windowName = (w) => [w.name, w.minutes === 10_080 ? '每週' : w.minutes >= 1440 ? `${Math.round(w.minutes / 1440)} 天` : w.minutes ? `${Math.round(w.minutes / 60)} 小時` : '目前額度'].filter(Boolean).join(' ');
-const visiblePools = () => Object.keys(POOL).filter((p) => state.expected.some((e) => PLATFORM_POOL[e] === p) || state.usage[p]?.windows.length);
+const visiblePools = () => Object.keys(POOL).filter((p) => state.expected.some((e) => PLATFORM_POOL[e] === p) || state.usage[p]?.windows.length || (HUB && state.members.some((m) => m.pool === p && m.available)));
 const live = (w) => !w.resetsAt || w.resetsAt > now();
 
 /** Straight-line forecast from the average pace since the window opened. */
@@ -333,7 +333,7 @@ function roomiest() {
 
 let usageSig = '';
 function drawUsage() {
-  const sig = JSON.stringify([state.usage, state.expected, Math.floor(now() / 60_000)]);
+  const sig = JSON.stringify([state.usage, visiblePools(), Math.floor(now() / 60_000)]);
   if (sig === usageSig) return;
   const hadFocus = $('usage').contains(document.activeElement);
   usageSig = sig;
@@ -359,29 +359,38 @@ function drawUsage() {
     }
     const notes = [];
     if (u?.error) notes.push(u.error);
-    else if (!u?.windows.length && p === 'claude') notes.push('執行 npm run hooks:install，再用一次 Claude Code 就會出現');
+    else if (!u?.windows.length && p === 'claude') notes.push(HUB ? '雲端的 Claude Code 下次交件時會一起回報' : '執行 npm run hooks:install，再用一次 Claude Code 就會出現');
     if (u?.updatedAt && now() - u.updatedAt > 10 * 60_000) notes.push(`${ago(now() - u.updatedAt)}前的數字`);
     if (notes.length) box.append(el('p', 'fine', notes.join('。')));
-    if (p === 'muse') {
-      const b = el('button', '', u?.windows.length ? '更新數字' : '填寫用量');
-      b.type = 'button';
-      b.addEventListener('click', () => { $('m-error').textContent = ''; $('manual').showModal(); });
-      box.append(b);
-    }
+    if (p === 'muse') box.append(fillButton(p, u?.windows.length ? '更新數字' : '填寫用量'));
     return box;
-  }));
+  }), ...(HUB ? [fillButton('chatgpt', '自己填用量')] : []));
   if (hadFocus) $('usage').querySelector('button')?.focus();
 }
+function fillButton(pool, text) {
+  const b = el('button', 'fill', text);
+  b.type = 'button';
+  b.addEventListener('click', () => { $('m-error').textContent = ''; $('m-pool').value = pool; $('manual').showModal(); });
+  return b;
+}
+$('m-pool').replaceChildren(...Object.entries(POOL).map(([id, [name]]) => new Option(name, id)));
 $('close-manual').addEventListener('click', () => $('manual').close());
 $('m-save').addEventListener('click', async () => {
-  const left = $('m-left').valueAsNumber;
-  if (!(left >= 0 && left <= 100)) { $('m-error').textContent = '請填 0 到 100 之間的數字。'; return; }
-  const reset = $('m-reset').value ? new Date($('m-reset').value).getTime() + skew : null;
-  if (reset && reset < now()) { $('m-error').textContent = '重置時間要在未來。'; return; }
-  const body = JSON.stringify({ pool: 'muse', windows: [{ minutes: 10_080, used: 100 - left, resetsAt: reset }] });
-  const res = await fetch('/api/usage', { method: 'POST', body }).catch(() => null);
-  if (!res?.ok) { $('m-error').textContent = '沒有存成功，請再試一次。'; return; }
+  const windows = [];
+  for (const [key, minutes] of [['5h', 300], ['week', 10_080]]) {
+    if (!$(`m-${key}`).value && !$(`m-${key}`).validity.badInput) continue;
+    const left = $(`m-${key}`).valueAsNumber;
+    if (!(left >= 0 && left <= 100)) { $('m-error').textContent = '請填 0 到 100 之間的數字。'; return; }
+    const at = $(`m-${key}-reset`).value;
+    const resetsAt = at ? new Date(at).getTime() + skew : null;
+    if (resetsAt && resetsAt < now()) { $('m-error').textContent = '重置時間要在未來。'; return; }
+    windows.push({ minutes, used: 100 - left, resetsAt });
+  }
+  if (!windows.length) { $('m-error').textContent = '至少填一個剩餘用量。'; return; }
+  const r = await post('/api/usage', { pool: $('m-pool').value, windows });
+  if (!r.ok) { $('m-error').textContent = '沒有存成功，請再試一次。'; return; }
   $('manual').close();
+  for (const x of $('manual').querySelectorAll('input')) x.value = '';
 });
 
 function drawFilters(list) {
@@ -501,27 +510,35 @@ function setView(v) {
 }
 for (const b of $('views').children) b.addEventListener('click', () => setView(b.dataset.v));
 
-function poolLeft(pool) {
-  const ws = (state.usage[pool]?.windows || []).filter(live);
-  return ws.length ? Math.min(...ws.map((w) => 100 - w.used)) : null;
+/** The bars under a desk. A window that has been reset since is full again. */
+function stamina(pool) {
+  const ws = (state.usage[pool]?.windows || []).filter((w) => !w.name).sort((x, y) => (x.minutes || 0) - (y.minutes || 0));
+  if (!ws.length) return [300, 10_080].map((minutes) => ({ name: windowName({ minutes }), left: null, tip: '還沒收到數字' }));
+  return ws.map((w) => ({ name: windowName(w), left: live(w) ? 100 - w.used : 100, tip: live(w) && w.resetsAt ? `${stamp(w.resetsAt)} 重置` : '' }));
 }
 function drawTeam(all) {
   for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.v === view));
   if (view !== 'office' || focusing()) return;
   drawOffice($('office'), state, {
-    el, setText, need, isSnoozed: snoozed, left: poolLeft, turn: all.filter((a) => groupOf(a) === 'turn').length,
+    el, setText, need, isSnoozed: snoozed, stamina, turn: all.filter((a) => groupOf(a) === 'turn').length,
     openNow: () => { if (!$('now').hidden) $('now').scrollIntoView({ block: 'center' }); },
     openMember: (id, mood) => {
-      if (mood === 'absent') return openSetup();
+      if (mood === 'absent') return openSetup({ 'claude-cloud': 'claude', 'codex-cloud': 'codex', duet: 'others', dot: 'others', muse: 'others', ollama: HUB ? 'pc' : 'probes' }[id] || (HUB ? 'pc' : 'local'));
       filter = id === 'ollama' ? 'local' : id;
       setView('list');
     },
   });
   drawMissions($('missions'), state, {
-    el, openMission,
+    el, openMission, waiting: missionOpen,
     stop: async (id, b) => { b.disabled = true; if (!(await post(`/api/missions/${id}/stop`)).ok) { b.disabled = false; b.textContent = '沒有停成功，再試一次'; } },
+    close: async (id, b) => { b.disabled = true; if (!(await post(missionRow(id))).ok) { b.disabled = false; b.textContent = '沒有成功，再試一次'; } },
+    pastOpen: () => open.has('#past'),
+    togglePast: () => { open.has('#past') ? open.delete('#past') : open.add('#past'); render(); },
   });
 }
+
+const missionRow = (id) => `/api/agents/${encodeURIComponent(`mission:${id}`)}/ack`;
+const missionOpen = (id) => Boolean(state.agents.find((a) => a.id === `mission:${id}`)?.open);
 
 async function post(url, body = {}) {
   const res = await fetch(url, { method: 'POST', body: JSON.stringify(body) }).catch(() => null);
@@ -553,13 +570,21 @@ $('nm-go').addEventListener('click', async () => {
 });
 
 let shown = null;
+let shownMission = null;
 async function openMission(id) {
   const res = await fetch(`/api/missions/${id}`).catch(() => null);
   const m = res?.ok ? await res.json() : null;
   shown = id;
+  shownMission = m;
   $('rv-error').textContent = $('rv-note').value = '';
   $('revise').hidden = !m;
-  $('rv-ok').hidden = !m || m.accepted || !['done', 'undecided'].includes(m.status);
+  $('rv-ok').hidden = !m || !missionOpen(id) || !['done', 'undecided'].includes(m.status);
+  const broken = Boolean(m) && ['failed', 'stopped'].includes(m.status);
+  // With nothing finished there is nothing to send back, only to start over.
+  const empty = broken && !m.steps.some((x) => x.status === 'done');
+  $('rv-again').hidden = !empty;
+  $('rv-close').hidden = !broken || !missionOpen(id);
+  $('rv-go').hidden = $('rv-note').closest('label').hidden = empty;
   const parts = [];
   if (!m) parts.push(el('p', '', '讀不到這個任務，可能已經被移除。'));
   else {
@@ -597,8 +622,19 @@ async function openMission(id) {
   $('result').showModal();
 }
 $('rv-ok').addEventListener('click', async () => {
-  const r = await post(`/api/agents/${encodeURIComponent(`mission:${shown}`)}/ack`);
+  const r = await post(missionRow(shown));
   if (!r.ok) { $('rv-error').textContent = r.error; return; }
+  $('result').close();
+});
+$('rv-close').addEventListener('click', () => $('rv-ok').click());
+$('rv-again').addEventListener('click', async () => {
+  const m = shownMission;
+  $('rv-again').disabled = true;
+  const r = await post('/api/missions', { goal: m.goal, criteria: m.criteria, split: m.split, dir: m.source || '',
+    folder: m.repo ? `gh:${m.repo}` : m.device ? `${m.device}/${m.folder}` : '' });
+  $('rv-again').disabled = false;
+  if (!r.ok) { $('rv-error').textContent = r.error; return; }
+  if (missionOpen(m.id)) await post(missionRow(m.id));
   $('result').close();
 });
 $('rv-go').addEventListener('click', async () => {
@@ -617,6 +653,8 @@ function onData(text) {
   state = next;
   render();
   if (HUB) drawDevices();
+  const heard = ['duet', 'dot', 'muse'].filter((x) => state.agents.some((a) => a.platform === x)).map(platformName);
+  chip('others', heard.length ? `${heard.join('、')} 回報過` : '還沒回報過', heard.length ? 'yes' : 'no');
   if (view === 'office' && !focusing()) flyParcels(before, next);
 }
 function onLost() {
@@ -658,15 +696,19 @@ document.addEventListener('pointermove', (e) => {
 });
 
 // --- setup dialog --------------------------------------------------------
+const chip = (id, text, ok) => { setText($(`c-${id}`), text); $(`c-${id}`).dataset.ok = ok; };
 let devicesSig = '';
 function drawDevices() {
   const sig = JSON.stringify([state.devices, state.cloud, Math.floor(now() / 60_000)]);
   if (sig === devicesSig) return;
   devicesSig = sig;
   const c = state.cloud;
-  setText($('c-github'), c.error ? `讀取失敗：${c.error}` : c.github ? '已設定' : '還沒設定');
-  setText($('c-claude'), c.claude ? '已設定' : '還沒設定');
-  setText($('c-codex'), c.codex ? '已開啟' : '沒開啟');
+  chip('github', c.error ? '讀取失敗' : c.github ? `${c.repos.length} 個專案` : '還沒設定', c.error ? 'bad' : c.github ? 'yes' : 'no');
+  $('c-github').title = c.error || '';
+  chip('claude', c.claude ? '已設定' : '還沒設定', c.claude ? 'yes' : 'no');
+  chip('codex', c.codex ? '已開啟' : '沒開啟', c.codex ? 'yes' : 'no');
+  const on = state.devices.filter((d) => d.online);
+  chip('pc', !state.devices.length ? '還沒加入' : !on.length ? `${state.devices.length} 台，都離線` : on.some((d) => d.members.length) ? `${on.length} 台已連線` : '已連線，但找不到 agent', !state.devices.length || !on.length ? 'no' : on.some((d) => d.members.length) ? 'yes' : 'bad');
   setText(document.querySelector('[data-cloud=codex]'), c.codex ? '關閉' : '開啟');
   if (!$('c-repos').value && document.activeElement !== $('c-repos')) $('c-repos').value = c.repos.map((r) => r.name).join(', ');
   $('devices').replaceChildren(...state.devices.map((d) => {
@@ -702,7 +744,11 @@ for (const b of document.querySelectorAll('[data-cloud]')) {
   }[b.dataset.cloud]()));
 }
 for (const b of document.querySelectorAll('[data-cloud-off]')) {
-  b.addEventListener('click', () => { if (b.dataset.cloudOff === 'github') $('c-repos').value = ''; cloudCall(b, { part: 'off', what: b.dataset.cloudOff }); });
+  b.addEventListener('click', () => {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '確定移除？'; setTimeout(() => { delete b.dataset.sure; b.textContent = '移除'; }, 4000); return; }
+    if (b.dataset.cloudOff === 'github') $('c-repos').value = '';
+    cloudCall(b, { part: 'off', what: b.dataset.cloudOff });
+  });
 }
 $('pair').addEventListener('click', async () => {
   $('pair').disabled = true;
@@ -714,7 +760,8 @@ $('pair').addEventListener('click', async () => {
   $('s-pair').textContent = `npm run hub -- pair ${r.url} ${r.code} "C:\\你的\\專案資料夾"`;
   $('pair-note').textContent = `配對碼 ${r.minutes} 分鐘內有效，只能用一次。`;
 });
-async function openSetup() {
+async function openSetup(at) {
+  for (const d of document.querySelectorAll('.conn')) d.open = d.id === `at-${at}`;
   $('setup').showModal();
   const res = await fetch('/api/setup').catch(() => null);
   if (!res?.ok) { $('public-note').textContent = '讀不到設定，請確認儀表板服務還在執行。'; return; }
@@ -726,14 +773,15 @@ async function openSetup() {
   $('public-note').textContent = s.publicUrl
     ? `它們在雲端執行，會透過 ${s.publicUrl} 回報到這裡。`
     : `它們在雲端執行，連不到你電腦上的 localhost。先用通道（例如 cloudflared）把連接埠 ${s.port} 開成 HTTPS 網址，再填進 config.json 的 publicUrl 並重新啟動。`;
-  $('s-mcp').textContent = `${url}/mcp/${s.reportToken}`;
+  if (!HUB) chip('gh', g?.ok ? `${g.repos} 個專案` : g?.error ? '讀取失敗' : g ? '連線中' : '沒有開啟', g?.ok ? 'yes' : g?.error ? 'bad' : 'no');
+  for (const x of document.querySelectorAll('[data-mcp]')) x.textContent = `${url}/mcp/${s.reportToken}`;
   const rule = '開始任務、換到下一步、需要我決定或核准、完成、失敗時';
   const fields = 'platform 填你是誰（duet、dot 或 muse）；status 用 working、waiting（等我）、done 或 error；task 用一句話寫任務；message 寫你需要我做什麼，或結果是什麼。同時做多件事時，每件事給一個固定的 task_id。不要放密碼或個人敏感資料。';
   const care = '寄送、付款、訂購、刪除之前，一定先問我。';
   $('s-mcp-prompt').textContent = `從現在起，${rule}，都呼叫 report_status 工具更新我的 agent 儀表板。${fields}\n\n另外每 30 分鐘呼叫一次 get_next_task 看有沒有工作。有的話照 instructions 做完，再用 submit_result 交出完整成果。${care}`;
   $('s-http-prompt').textContent = `從現在起，${rule}，都用 HTTP POST 更新我的 agent 儀表板。${fields}\n\ncurl -X POST '${url}/report/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","status":"working","task":"整理報價單"}'\n\n另外每 30 分鐘用下面第一個指令領工作。有的話照 instructions 做完，再用第二個指令交出完整成果，platform 一樣填你自己。${care}\n\ncurl -X POST '${url}/task/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot"}'\ncurl -X POST '${url}/result/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","job_id":"<job_id>","result":"<完整成果>"}'`;
 }
-$('open-setup').addEventListener('click', openSetup);
+$('open-setup').addEventListener('click', () => openSetup());
 $('close-setup').addEventListener('click', () => $('setup').close());
 $('setup').addEventListener('click', async (e) => {
   const id = e.target.dataset?.copy;
