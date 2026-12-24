@@ -119,12 +119,16 @@ export function antigravityWindows(result) {
 }
 
 export async function readAntigravityLimits(command = 'agy') {
+  const agy = (args) => exec(command, args, { timeout: 60_000, reap: true });
   let r;
-  try { r = await exec(command, ['-p', '/usage', '--output-format', 'json'], { timeout: 60_000, reap: true }); }
-  catch (e) { throw new Error(/找不到/.test(e.message) ? '這台電腦找不到 agy 指令（Antigravity CLI）' : e.message); }
+  try {
+    // Asking for usage while signed out would start a login, so check first.
+    if ((await agy(['login', '--status'])).code !== 0) throw new Error('agy 還沒登入 Google 帳號');
+    r = await agy(['-p', '/usage', '--output-format', 'json']);
+  } catch (e) { throw new Error(/找不到/.test(e.message) ? '這台電腦找不到 agy 指令（Antigravity CLI）' : e.message); }
   let w = [];
-  try { w = antigravityWindows(JSON.parse(r.out)); } catch { /* not signed in, or an older version */ }
-  if (!w.length) throw new Error('讀不到用量。請確認 agy 已登入 Google 帳號，並更新到最新版');
+  try { w = antigravityWindows(JSON.parse(r.out)); } catch { /* an older version */ }
+  if (!w.length) throw new Error('讀不到用量。請把 agy 更新到最新版');
   return w;
 }
 
