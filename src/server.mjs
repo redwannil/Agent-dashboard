@@ -8,7 +8,7 @@ import { Store } from './store.mjs';
 import { hookToReport } from './hooks.mjs';
 import { handleMcp, externalReport } from './mcp.mjs';
 import { startProbes } from './probes.mjs';
-import { Usage, startCodexUsage } from './usage.mjs';
+import { Usage, startCodexUsage, startAntigravityUsage } from './usage.mjs';
 import { Team, buildMembers } from './members.mjs';
 import { Missions } from './missions.mjs';
 import { seedDemo, demoTeam } from './demo.mjs';
@@ -99,7 +99,7 @@ export function createServer({ store, usage = new Usage(), missions = null, toke
         let report;
         if (p === '/hook') {
           const platform = url.searchParams.get('platform');
-          if (!['claude-code', 'codex'].includes(platform)) return send(400, { error: 'unknown platform' });
+          if (!['claude-code', 'codex', 'gemini'].includes(platform)) return send(400, { error: 'unknown platform' });
           report = hookToReport(platform, body, store.get(`${platform}:${String(body?.session_id).toLowerCase()}`));
           if (!report) return send(200, { ok: true, ignored: true });
         } else report = externalReport(body);
@@ -201,6 +201,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       check();
       setInterval(check, 5 * 60_000);
       if (config.expected.some((e) => ['codex', 'dot'].includes(e))) startCodexUsage(usage);
+      if (config.expected.includes('gemini')) startAntigravityUsage(usage);
     }
     store.prune();
     setInterval(() => store.prune(), 3600_000);

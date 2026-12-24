@@ -151,3 +151,23 @@ test('bad folders are refused before anything starts', async (t) => {
   await assert.rejects(missions.create({ goal: ' ' }), TypeError);
   assert.equal(missions.list.length, 0);
 });
+
+test('Gemini runs through agy; read-only work gets an empty workspace', async (t) => {
+  const dir = tmp(t);
+  const bin = path.join(dir, 'agy');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s).message.content;
+console.log(JSON.stringify({event:'init',init:{}}));
+console.log(JSON.stringify({event:'result',result:c.includes('FAIL')?{status:'ERROR',response:'',error:'quota reached'}:{status:'SUCCESS',response:process.cwd()+'|'+process.argv.slice(2).join(' ')+'|'+c}}))})`, { mode: 0o755 });
+  const team = new Team([{ id: 'gemini', type: 'antigravity', command: bin }]);
+  const go = (job) => team.run(team.members[0], { cwd: dir, prompt: 'hi', ...job });
+  const [cwd, args] = (await go({ write: true })).split('|');
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.match(args, /--mode accept-edits/);
+  const [ro, roArgs, text] = (await go({ write: false })).split('|');
+  assert.notEqual(ro, fs.realpathSync(dir));
+  assert.ok(!fs.existsSync(ro));
+  assert.match(roArgs, /--mode auto/);
+  assert.ok(text.includes(dir));
+  await assert.rejects(go({ prompt: 'FAIL' }), /quota reached/);
+});
