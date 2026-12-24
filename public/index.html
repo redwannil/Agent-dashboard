@@ -37,10 +37,24 @@
 
 <dialog id="setup" aria-labelledby="setup-title">
   <div class="dialog-head"><h2 id="setup-title">接上 agent</h2><button id="close-setup" type="button">關閉</button></div>
-  <section>
+  <section data-only="hub">
+    <h3>你的電腦</h3>
+    <ul id="devices" class="devices"></ul>
+    <p>在要加入的電腦上，先照 README 裝好這個專案並執行 <code>npm start</code>。接著按下面的按鈕，把指令貼到那台電腦，後面換成你要開放的專案資料夾。沒列出的資料夾，中控台碰不到。</p>
+    <button id="pair" type="button" class="primary">加入一台電腦</button>
+    <div id="pair-out" hidden><div class="snippet"><pre id="s-pair"></pre><button type="button" data-copy="s-pair">複製</button></div><p id="pair-note"></p></div>
+    <p id="pair-error" role="alert"></p>
+  </section>
+  <section data-only="local">
     <h3>Claude Code、Codex、Gemini</h3>
     <p>在這個專案的資料夾執行一次，之後新開的 session 和 Claude 的剩餘用量會自動出現。Gemini 要用 Antigravity CLI（<code>agy</code>）並先登入。</p>
     <div class="snippet"><pre id="s-hooks">npm run hooks:install</pre><button type="button" data-copy="s-hooks">複製</button></div>
+  </section>
+  <section data-only="local">
+    <h3>雲端的 Claude Code、Codex</h3>
+    <p>每 5 分鐘到 GitHub 看 <code>claude/</code> 和 <code>codex/</code> 開頭的分支和 PR。電腦關機期間推上去的，開機後會補上。先裝 GitHub CLI 並登入一次：</p>
+    <div class="snippet"><pre id="s-gh">gh auth login</pre><button type="button" data-copy="s-gh">複製</button></div>
+    <p id="github-note"></p>
   </section>
   <section>
     <h3>Claude Duet、ChatGPT Dot、Muse</h3>
@@ -54,7 +68,7 @@
     <p>如果 agent 加不了自訂 connector，但能在自己的電腦上執行指令，改給它這段：</p>
     <div class="snippet"><pre id="s-http-prompt"></pre><button type="button" data-copy="s-http-prompt">複製</button></div>
   </section>
-  <section>
+  <section data-only="local">
     <h3>地端服務</h3>
     <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。Ollama 裝了模型就會加入團隊，接簡單的寫作和審查。</p>
   </section>
@@ -64,7 +78,8 @@
   <div class="fields">
     <label class="wide">要完成什麼<textarea id="nm-goal" rows="3"></textarea></label>
     <label class="wide">怎樣算完成（寫得越清楚，越少回頭問你）<textarea id="nm-criteria" rows="2"></textarea></label>
-    <label class="wide">專案資料夾的完整路徑（要改程式才填）<input id="nm-dir" list="nm-dirs" autocomplete="off" spellcheck="false"><datalist id="nm-dirs"></datalist></label>
+    <label class="wide" data-only="hub">在哪個專案做（要改程式才選）<select id="nm-folder"></select></label>
+    <label class="wide" data-only="local">專案資料夾的完整路徑（要改程式才填）<input id="nm-dir" list="nm-dirs" autocomplete="off" spellcheck="false"><datalist id="nm-dirs"></datalist></label>
     <label class="check"><input id="nm-split" type="checkbox" checked>自動拆成步驟，分給不同 agent</label>
     <p>會從最後一次 commit 開始，在獨立的資料夾和分支上做，不會動到你正在改的檔案，也不會自動合併。</p>
     <p id="nm-error" role="alert"></p>

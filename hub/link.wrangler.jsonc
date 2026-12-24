@@ -1,0 +1,9 @@
+{
+  "name": "agent-hub-link",
+  "main": "link.mjs",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.01 } },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub", "script_name": "agent-hub" }] }
+}

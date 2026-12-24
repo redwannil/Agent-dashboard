@@ -121,7 +121,7 @@ pre { margin: 0; padding: 9px 12px; background: var(--page); border: 1px solid v
 .pool button { margin-top: 8px; }
 .fields { display: grid; gap: 14px; margin-top: 18px; justify-items: start; }
 .fields label { display: grid; gap: 4px; }
-.fields input { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 240px; }
+.fields input, .fields select { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 240px; }
 #m-error:empty { display: none; }
 .fold { padding: 4px 0; min-height: 0; border: 0; background: none; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .fold:hover { background: none; text-decoration: underline; }
@@ -189,7 +189,14 @@ pre { margin: 0; padding: 9px 12px; background: var(--page); border: 1px solid v
 .step[data-st="running"] { border-color: var(--working); box-shadow: 0 0 0 1px var(--working); }
 .step[data-st="done"] { border-color: var(--done); } .step[data-st="failed"] { border-color: var(--error); } .step[data-st="todo"] { border-style: dashed; }
 .fields textarea { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; resize: vertical; }
-.fields .wide { width: 100%; } .fields .wide input { width: 100%; } .fields .check { display: flex; gap: 8px; align-items: center; } .fields .check input { min-width: 0; }
+.fields .wide { width: 100%; } .fields .wide input, .fields .wide select { width: 100%; } .fields .check { display: flex; gap: 8px; align-items: center; } .fields .check input { min-width: 0; }
 .fields [role="alert"]:empty { display: none; }
 #result-body { display: grid; gap: 12px; margin-top: 16px; } #result-body h3 { margin-top: 6px; } #result-body ul { padding-left: 20px; display: grid; gap: 6px; }
 #result-body pre { max-height: 340px; overflow: auto; }
+
+/* the same page serves this computer and the hosted hub */
+html:not([data-hub]) [data-only="hub"], html[data-hub] [data-only="local"] { display: none; }
+.devices { list-style: none; margin: 0 0 12px; padding: 0; }
+.devices li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.devices li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.devices small { display: block; }

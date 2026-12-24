@@ -10,6 +10,7 @@
     "demo": "node src/server.mjs --demo",
     "hooks:install": "node bin/install-hooks.mjs",
     "hooks:remove": "node bin/install-hooks.mjs --remove",
+    "hub": "node bin/hub.mjs",
     "test": "node --test test/*.test.mjs"
   }
 }

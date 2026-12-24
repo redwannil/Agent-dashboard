@@ -81,6 +81,7 @@ Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra
 |---|---|---|
 | Claude Code、Codex | `npm run hooks:install` | 每個 session 的任務、正在用的工具、等你核准、完成、出錯 |
 | Gemini（Antigravity CLI） | `npm run hooks:install` | 同上，但看不出「等你核准」，只看得出它問你問題 |
+| 雲端的 Claude Code、Codex | 安裝 GitHub CLI 並執行 `gh auth login` | 推到 GitHub 的分支和 PR、自動檢查沒過、有衝突 |
 | Ollama、LM Studio | 自動偵測預設連接埠 | 服務有沒有開、Ollama 載入了哪些模型。看不出是否正在回答 |
 | Claude Duet、ChatGPT Dot、Muse | 自訂 MCP connector 或 HTTP 回報 | agent 自己回報的內容 |
 | 其他任何程式 | HTTP 回報 | 你送什麼就顯示什麼 |
@@ -92,6 +93,15 @@ Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra
 移除用 `npm run hooks:remove`。搬動這個資料夾之前先移除，搬完再重新安裝。
 
 你的提示詞前 200 字和 agent 的最後回覆會存在本機的 `data/`。工具的指令內容不會送出，只送工具名稱、說明文字和檔名。
+
+### 雲端的 Claude Code、Codex
+
+它們的成果會推到 GitHub，所以儀表板每 5 分鐘用你已登入的 `gh` 去看一次。電腦關機也不會漏，開機後會補上，也不需要公開網址。
+
+- 只看 `claude/` 和 `codex/` 開頭、在專案本身的分支。最近 14 天有更新的 PR，和最近 7 天推上去、還沒開 PR 的分支會列出來。
+- 預設看你最近 14 天有推送的專案，最多 15 個。要自己指定，在 `config.json` 寫 `"github": { "repos": ["帳號/專案"] }`；不想用就寫 `"github": { "enabled": false }`。
+- 看不到 agent 正在做什麼、是否停下來問你，也看不到還沒推到 GitHub 的工作。Codex 雲端的成果要先在它的畫面建立 PR 或推送分支，才會出現。
+- PR 合併、關閉後會自動從清單消失。儀表板只讀取，不會更動 GitHub 上的東西。
 
 ### 雲端 agent（Duet、Dot、Muse）
 
@@ -115,6 +125,45 @@ curl -X POST http://localhost:4700/report -H "Authorization: Bearer <report toke
 
 report token 在 `data/tokens.json`。`status` 可用 `working`、`waiting`、`error`、`done`、`idle`、`offline`。選填欄位有 `name`、`task_id`、`activity`、`message`、`progress`、`url`。
 
+## 雲端中控台（電腦關機也能用）
+
+`hub/` 是同一個儀表板的雲端版，放在你自己的 Cloudflare 帳號，免費方案就能跑。任務、排隊和派工都存在那裡；電腦連上來領工作，關機時就排隊等。
+
+- 要改檔案的步驟，會等那台電腦開機。其他步驟會改派給還在線上的電腦，或來領工作的 Duet、Dot、Muse。
+- 目前還不會主動叫醒雲端的 Claude Code 和 Codex。
+
+### 加入一台電腦
+
+需要 Node.js 22 以上。在中控台按「接上 agent」→「加入一台電腦」，複製指令到那台電腦的這個專案資料夾執行，再讓 `npm start` 開著：
+
+```bash
+npm run hub -- pair <連線網址> <配對碼> "C:\你的\專案資料夾"
+```
+
+之後可以用 `npm run hub -- add <資料夾>`、`remove <名稱>`、`status`、`unpair` 調整。
+
+### 安全
+
+- `agent-hub` 是畫面，只有你的帳號通過 Cloudflare Access 登入才進得去，程式自己也會再驗一次。設定不完整時一律拒絕。
+- `agent-hub-link` 給電腦和雲端 agent 連線，每次都要 token。電腦的 token 各自獨立，在中控台按「移除」就失效。
+- 電腦只往外連，不用開連接埠。中控台只能送工作內容給那台電腦上的 agent，不能送指令或路徑；能用的專案只有你配對時列出的資料夾，修改都在獨立的分支上。
+- 有開放資料夾的電腦，會照中控台派的內容執行 agent。能登入你 Cloudflare 帳號的人就能派工作，所以請開啟兩步驟驗證。
+- 本機 session 的任務摘要、狀態和用量會送到中控台，程式碼只有在任務審查時會送出差異。
+
+### 部署到自己的帳號
+
+1. 開啟 [Zero Trust](https://one.dash.cloudflare.com/)，選 Free。
+2. 在 Access 新增 self-hosted application，網域填 `agent-hub.<你的子網域>.workers.dev`，只允許你的 email。要用網域，不要用 Worker 頁面上的一鍵保護，因為那種不支援 WebSocket。
+3. 部署，並填入三個值：`TEAM_DOMAIN`（`https://<團隊名稱>.cloudflareaccess.com`）、`POLICY_AUD`（application 的 AUD）、`OWNER_EMAIL`。
+
+```bash
+npx wrangler deploy -c hub/wrangler.jsonc
+npx wrangler deploy -c hub/link.wrangler.jsonc
+npx wrangler secret put TEAM_DOMAIN -c hub/wrangler.jsonc
+npx wrangler secret put POLICY_AUD -c hub/wrangler.jsonc
+npx wrangler secret put OWNER_EMAIL -c hub/wrangler.jsonc
+```
+
 ## 設定
 
 把 `config.example.json` 複製成 `config.json` 再修改：
@@ -124,6 +173,7 @@ report token 在 `data/tokens.json`。`status` 可用 `working`、`waiting`、`e
 - `wipLimit`：手上最多幾件
 - `focusMinutes`：專注時段的長度
 - `members`：團隊成員和專長
+- `github`：要不要追蹤雲端成果，以及要看哪些專案
 - `probes`：要偵測的地端服務，`type` 是 `ollama` 或 `http`
 
 超過 24 小時沒有回報的 agent 會自動從清單移除。

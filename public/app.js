@@ -7,6 +7,7 @@ const el = (tag, cls, text) => {
   if (text !== undefined) n.textContent = text;
   return n;
 };
+const HUB = 'hub' in document.documentElement.dataset; // hosted, not on this computer
 const setText = (n, t) => { if (n.textContent !== t) n.textContent = t; };
 
 const STATUS = {
@@ -182,7 +183,7 @@ function drawDetail(r, a) {
     links.append(link);
   }
   links.append(...actButtons(a, false));
-  if (a.source !== 'probe' && !(a.source === 'mission' && a.status === 'working')) {
+  if (!['probe', 'github'].includes(a.source) && !(a.source === 'mission' && a.status === 'working')) {
     const del = el('button', '', '從清單移除');
     del.type = 'button';
     del.addEventListener('click', async () => {
@@ -456,7 +457,7 @@ function render() {
   const ids = new Set(all.map((a) => a.id));
   for (const id of rows.keys()) if (!ids.has(id)) { rows.delete(id); open.delete(id); }
   const banner = $('banner');
-  const text = !connected ? '和儀表板服務斷線了，畫面停在最後一次更新。正在重新連線…' : state.demo ? '這是示範資料，不是你真正的 agent。' : '';
+  const text = !connected ? '和儀表板服務斷線了，畫面停在最後一次更新。正在重新連線…' + (HUB ? '一直連不上的話，請重新整理頁面，可能要重新登入。' : '') : state.demo ? '這是示範資料，不是你真正的 agent。' : '';
   setText(banner, text);
   banner.hidden = !text;
 }
@@ -533,11 +534,17 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 $('open-mission').addEventListener('click', () => {
   $('nm-error').textContent = '';
   $('nm-dirs').replaceChildren(...[...new Set(state.missions.map((m) => m.source).filter(Boolean))].map((d) => { const o = el('option'); o.value = d; return o; }));
+  if (HUB) {
+    const picked = $('nm-folder').value;
+    $('nm-folder').replaceChildren(new Option('不用專案', ''), ...state.devices.flatMap((d) => d.folders.map((f) => new Option(`${f}（${d.name}${d.online ? '' : '，離線中，開機後才會做'}）`, `${d.id}/${f}`))));
+    $('nm-folder').value = picked;
+    if ($('nm-folder').selectedIndex < 0) $('nm-folder').value = '';
+  }
   $('new-mission').showModal();
 });
 $('nm-go').addEventListener('click', async () => {
   $('nm-go').disabled = true;
-  const r = await post('/api/missions', { goal: $('nm-goal').value, criteria: $('nm-criteria').value, dir: $('nm-dir').value, split: $('nm-split').checked });
+  const r = await post('/api/missions', { goal: $('nm-goal').value, criteria: $('nm-criteria').value, dir: $('nm-dir').value, folder: $('nm-folder').value, split: $('nm-split').checked });
   $('nm-go').disabled = false;
   if (!r.ok) { $('nm-error').textContent = r.error; return; }
   $('nm-goal').value = $('nm-criteria').value = '';
@@ -565,8 +572,9 @@ async function openMission(id) {
       parts.push(ul);
     }
     if (m.result) parts.push(el('h3', '', '成果'), el('pre', '', m.result));
-    parts.push(el('h3', '', '檔案'), el('p', '', m.path));
+    if (m.path) parts.push(el('h3', '', '檔案'), el('p', '', m.deviceName ? `在 ${m.deviceName}：${m.path}` : m.path));
     if (m.commit) parts.push(el('p', '', m.commit));
+    else if (m.commitPending) parts.push(el('p', '', '等那台電腦上線，就會把修改存成 commit。'));
     else if (m.branch) parts.push(el('p', '', '看過沒問題，就在原本的專案裡執行：'), el('pre', '', `git merge ${m.branch}`));
   }
   $('result-body').replaceChildren(...parts);
@@ -584,21 +592,35 @@ $('rv-go').addEventListener('click', async () => {
 });
 
 // --- live data -----------------------------------------------------------
-const stream = new EventSource('/api/stream');
-stream.onmessage = (e) => {
-  const next = JSON.parse(e.data);
+function onData(text) {
+  const next = JSON.parse(text);
   skew = next.now - Date.now();
   connected = true;
   notifyChanges(state, next);
   const before = state;
   state = next;
   render();
+  if (HUB) drawDevices();
   if (view === 'office' && !focusing()) flyParcels(before, next);
-};
-stream.onerror = () => {
+}
+function onLost() {
   connected = false;
   if (state) render(); else $('headline').textContent = '連不上儀表板服務';
-};
+}
+function openLive(wait = 1000) {
+  const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/live`);
+  let beat;
+  let heard = Date.now();
+  ws.onopen = () => { beat = setInterval(() => { if (Date.now() - heard > 75_000) ws.close(); else ws.send('ping'); }, 30_000); };
+  ws.onmessage = (e) => { heard = Date.now(); wait = 1000; if (e.data !== 'pong') onData(e.data); };
+  ws.onclose = () => { clearInterval(beat); onLost(); setTimeout(() => openLive(Math.min(wait * 2, 60_000)), wait); };
+}
+if (HUB) openLive();
+else {
+  const stream = new EventSource('/api/stream');
+  stream.onmessage = (e) => onData(e.data);
+  stream.onerror = onLost;
+}
 setInterval(render, 10_000);
 
 // --- legend and tooltip --------------------------------------------------
@@ -620,11 +642,46 @@ document.addEventListener('pointermove', (e) => {
 });
 
 // --- setup dialog --------------------------------------------------------
+let devicesSig = '';
+function drawDevices() {
+  const sig = JSON.stringify([state.devices, Math.floor(now() / 60_000)]);
+  if (sig === devicesSig) return;
+  devicesSig = sig;
+  $('devices').replaceChildren(...state.devices.map((d) => {
+    const li = el('li');
+    const text = el('span', '', `${d.name}：${d.online ? '已連線' : `離線，${ago(now() - d.lastSeen)}前還在`}`);
+    text.append(el('small', '', `agent：${d.members.join('、') || '沒有找到'}。資料夾：${d.folders.join('、') || '沒有開放'}`));
+    const b = el('button', '', '移除');
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      // A second click confirms: its running work stops.
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '確定移除？'; return; }
+      b.disabled = true;
+      const res = await fetch(`/api/devices/${d.id}`, { method: 'DELETE' }).catch(() => null);
+      if (!res?.ok) { b.disabled = false; b.textContent = '沒有成功，再試一次'; }
+    });
+    li.append(text, b);
+    return li;
+  }));
+}
+$('pair').addEventListener('click', async () => {
+  $('pair').disabled = true;
+  const r = await post('/api/pair');
+  $('pair').disabled = false;
+  $('pair-error').textContent = r.ok ? '' : r.error;
+  $('pair-out').hidden = !r.ok;
+  if (!r.ok) return;
+  $('s-pair').textContent = `npm run hub -- pair ${r.url} ${r.code} "C:\\你的\\專案資料夾"`;
+  $('pair-note').textContent = `配對碼 ${r.minutes} 分鐘內有效，只能用一次。`;
+});
 async function openSetup() {
   $('setup').showModal();
   const res = await fetch('/api/setup').catch(() => null);
   if (!res?.ok) { $('public-note').textContent = '讀不到設定，請確認儀表板服務還在執行。'; return; }
   const s = await res.json();
+  const g = s.github;
+  $('github-note').textContent = !g ? '目前沒有開啟。' : g.ok === null ? '正在連線…'
+    : g.error ? `目前讀不到：${g.error}` : `已連上，正在看 ${g.repos} 個專案。`;
   const url = s.publicUrl || 'https://<你的公開網址>';
   $('public-note').textContent = s.publicUrl
     ? `它們在雲端執行，會透過 ${s.publicUrl} 回報到這裡。`
