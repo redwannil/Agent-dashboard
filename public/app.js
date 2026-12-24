@@ -94,8 +94,8 @@ function drawStrip(r, a) {
   segs.forEach((g, i) => {
     const n = r.strip.children[i] || r.strip.appendChild(el('i'));
     n.dataset.s = g.s;
-    // The current status is pinned to the right edge, so it shows from its first second.
-    n.style.left = i === segs.length - 1 ? 'auto' : `${((g.from - start) / WINDOW) * 100}%`;
+    // Anchored on the right: a segment too short to draw grows into the past, not past "now".
+    n.style.right = `${((end - g.to) / WINDOW) * 100}%`;
     n.style.width = `${((g.to - g.from) / WINDOW) * 100}%`;
     n.dataset.tip = `${STATUS[g.s][0]}　${clock(g.from)}–${i === segs.length - 1 ? '現在' : clock(g.to)}（${ago(g.to - g.from)}）`;
   });

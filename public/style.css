@@ -52,7 +52,6 @@ h1 { font-size: 30px; line-height: 1.25; font-weight: 650; text-wrap: balance; }
 .when { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
 .strip { position: relative; display: block; height: 14px; }
 .strip i { position: absolute; top: 0; bottom: 0; min-width: 5px; background: var(--c); border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
-.strip i:last-child { right: 0; z-index: 1; }
 .strip i:hover { filter: brightness(1.12); }
 
 [data-s="working"] { --c: var(--working); }
