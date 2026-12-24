@@ -14,15 +14,16 @@ const STATUS = {
   done: ['已完成', '✓'], idle: ['待命', '–'], offline: ['離線', '○'], unknown: ['尚未接上', '?'],
 };
 const PLATFORM = {
-  'claude-code': 'Claude Code', codex: 'Codex', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務', mission: '協作任務',
+  'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務', mission: '協作任務',
 };
 const GROUPS = [
   ['turn', '輪到你'], ['working', '進行中'], ['later', '稍後再看'], ['rest', '不用管'],
 ];
-const PLATFORM_POOL = { 'claude-code': 'claude', duet: 'claude', codex: 'chatgpt', dot: 'chatgpt', muse: 'muse' };
+const PLATFORM_POOL = { 'claude-code': 'claude', duet: 'claude', codex: 'chatgpt', dot: 'chatgpt', gemini: 'gemini', muse: 'muse' };
 const POOL = {
   claude: ['Claude', 'Claude Code、Duet、claude.ai 共用'],
   chatgpt: ['ChatGPT', 'Codex 和 Dot 交辦的工作共用'],
+  gemini: ['Gemini', 'Antigravity CLI 的 Gemini 模型'],
   muse: ['Muse', 'Meta 沒有讀取管道，照 App 裡的用量表填寫'],
 };
 const WINDOW = 12 * 3600_000;

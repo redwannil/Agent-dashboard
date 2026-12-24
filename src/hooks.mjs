@@ -28,6 +28,32 @@ export function slimHook(p) {
   };
 }
 
+/** Antigravity's own payload, rewritten to the shape Claude Code and Codex use. */
+export function fromAntigravity(p) {
+  const root = p.rootConversationId || p.conversationId;
+  const child = root !== p.conversationId;
+  const args = p.toolCall?.args || {};
+  let event = p.hookEventName;
+  // A subagent's own turns must not replace the user's prompt or end the turn.
+  if (child && !['PreToolUse', 'PostToolUse'].includes(event)) event = null;
+  else if (event === 'PreInvocation') event = 'UserPromptSubmit';
+  else if (event === 'Stop') {
+    if (p.fullyIdle === false) event = null;
+    else if (p.terminationReason === 'ERROR') event = 'StopFailure';
+    else if (p.terminationReason === 'USER_CANCELED') event = 'Interrupt';
+  }
+  return {
+    hook_event_name: event,
+    session_id: root,
+    agent_id: child ? p.conversationId : undefined,
+    cwd: p.cwd || p.workspacePaths?.[0],
+    prompt: p.lastUserInput,
+    tool_name: p.toolCall?.name === 'ask_question' ? 'AskUserQuestion' : p.toolCall?.name,
+    tool_input: { description: args.toolSummary, file_path: args.Path },
+    error: p.error || undefined,
+  };
+}
+
 /** Returns a report for Store.report, or null when the event changes nothing. */
 export function hookToReport(platform, p, current) {
   if (!p?.session_id || !p.hook_event_name) return null;

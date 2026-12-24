@@ -35,11 +35,12 @@ npm start
 
 - Claude Code 可以改檔案，需要核准的指令一律拒絕。要讓它能跑測試，請在專案的 `.claude/settings.json` 允許那個指令。
 - Codex 寫程式時用 `workspace-write` 沙箱，審查時用 `read-only`。
+- Gemini 寫程式時用 `accept-edits`；其他工作在空的暫存資料夾裡執行，專案檔案只能讀。
 - 用量算在你自己的訂閱上。拆解、審查和修改都會用到，所以比單一 agent 做同一件事花得多。
 
 ### 團隊成員
 
-Claude Code、Codex 裝好並登入就會加入。Ollama 有模型就會加入，只接簡單的寫作和審查。Duet、Dot、Muse 沒辦法由儀表板叫醒，要照「接上 agent」的指示讓它們定時來領工作，24 小時內來過的才會派給它。
+Claude Code、Codex、Gemini 裝好並登入就會加入。Google AI Pro／Ultra 訂閱要用 Antigravity CLI（`agy`），舊的 Gemini CLI 已經不支援個人訂閱。Ollama 有模型就會加入，只接簡單的寫作和審查。Duet、Dot、Muse 沒辦法由儀表板叫醒，要照「接上 agent」的指示讓它們定時來領工作，24 小時內來過的才會派給它。
 
 專長分數（0 到 3）是預設的估計，可以在 `config.json` 調整，也可以加入任何從標準輸入讀提示、把答案印出來的指令：
 
@@ -69,6 +70,7 @@ Claude Code、Codex 裝好並登入就會加入。Ollama 有模型就會加入�
 |---|---|
 | Claude（Claude Code、Duet、claude.ai 共用） | Claude Code 的 status line。你用 Claude Code 時才會更新 |
 | ChatGPT（Codex 和 Dot 交辦的工作） | 每 5 分鐘詢問本機已登入的 Codex CLI |
+| Gemini | 每 15 分鐘執行一次 `agy -p /usage`，只算 Gemini 自家模型的額度 |
 | Muse | 手動填寫，照 Muse App 裡的用量表 |
 
 儀表板不會讀取你的登入憑證。「照目前速度」是用這個週期到目前為止的平均速度直線推估，只供參考。
@@ -78,13 +80,14 @@ Claude Code、Codex 裝好並登入就會加入。Ollama 有模型就會加入�
 | Agent | 怎麼接 | 看得到什麼 |
 |---|---|---|
 | Claude Code、Codex | `npm run hooks:install` | 每個 session 的任務、正在用的工具、等你核准、完成、出錯 |
+| Gemini（Antigravity CLI） | `npm run hooks:install` | 同上，但看不出「等你核准」，只看得出它問你問題 |
 | Ollama、LM Studio | 自動偵測預設連接埠 | 服務有沒有開、Ollama 載入了哪些模型。看不出是否正在回答 |
 | Claude Duet、ChatGPT Dot、Muse | 自訂 MCP connector 或 HTTP 回報 | agent 自己回報的內容 |
 | 其他任何程式 | HTTP 回報 | 你送什麼就顯示什麼 |
 
-### Claude Code、Codex
+### Claude Code、Codex、Gemini
 
-`npm run hooks:install` 會在 `~/.claude/settings.json` 和 `~/.codex/hooks.json` 加上 hooks，保留你原有的設定，並先備份。它也會接管 Claude Code 的 status line 來取得用量：你原本有設定的話照常顯示，沒有的話會顯示剩餘用量。之後新開的 session 會自動出現。Codex 還要執行 `/hooks` 信任它們。
+`npm run hooks:install` 會在 `~/.claude/settings.json`、`~/.codex/hooks.json` 和 `~/.gemini/config/hooks.json` 加上 hooks，保留你原有的設定，並先備份。它也會接管 Claude Code 的 status line 來取得用量：你原本有設定的話照常顯示，沒有的話會顯示剩餘用量。之後新開的 session 會自動出現。Codex 還要執行 `/hooks` 信任它們。
 
 移除用 `npm run hooks:remove`。搬動這個資料夾之前先移除，搬完再重新安裝。
 

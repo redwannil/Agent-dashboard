@@ -2,7 +2,7 @@
   "port": 4700,
   "host": "127.0.0.1",
   "publicUrl": "",
-  "expected": ["claude-code", "codex", "duet", "dot", "muse"],
+  "expected": ["claude-code", "codex", "gemini", "duet", "dot", "muse"],
   "wipLimit": 4,
   "focusMinutes": 25,
   "staleMinutes": { "default": 20, "duet": 60, "dot": 60, "muse": 60 },

@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { exec } from './members.mjs';
 import { EventEmitter } from 'node:events';
 
-export const POOLS = ['claude', 'chatgpt', 'muse'];
+export const POOLS = ['claude', 'chatgpt', 'gemini', 'muse'];
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 export class Usage extends EventEmitter {
@@ -106,6 +107,35 @@ export function readCodexLimits({ command = 'codex', args = ['app-server'], time
     });
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'agent-dashboard', title: null, version: '0.1.0' } } });
   });
+}
+
+/** `agy -p /usage --output-format json` -> windows, Gemini's own models only. */
+export function antigravityWindows(result) {
+  return (result?.command?.data?.groups || []).flatMap((g) => g.buckets || []).flatMap((b) => {
+    const minutes = { 'gemini-5h': 300, 'gemini-weekly': 10_080 }[b.id];
+    return minutes && num(b.remaining_fraction) !== null
+      ? [{ minutes, used: 100 - b.remaining_fraction * 100, resetsAt: Date.parse(b.reset_time) || null }] : [];
+  }).sort((x, y) => x.minutes - y.minutes);
+}
+
+export async function readAntigravityLimits(command = 'agy') {
+  const agy = (args) => exec(command, args, { timeout: 60_000, reap: true });
+  let r;
+  try {
+    // Asking for usage while signed out would start a login, so check first.
+    if ((await agy(['login', '--status'])).code !== 0) throw new Error('agy 還沒登入 Google 帳號');
+    r = await agy(['-p', '/usage', '--output-format', 'json']);
+  } catch (e) { throw new Error(/找不到/.test(e.message) ? '這台電腦找不到 agy 指令（Antigravity CLI）' : e.message); }
+  let w = [];
+  try { w = antigravityWindows(JSON.parse(r.out)); } catch { /* an older version */ }
+  if (!w.length) throw new Error('讀不到用量。請把 agy 更新到最新版');
+  return w;
+}
+
+export function startAntigravityUsage(usage, ms = 15 * 60_000) {
+  const tick = () => readAntigravityLimits().then((w) => usage.set('gemini', w, 'antigravity'), (e) => usage.fail('gemini', e.message.slice(0, 200)));
+  tick();
+  return setInterval(tick, ms);
 }
 
 export function startCodexUsage(usage, ms = 5 * 60_000) {

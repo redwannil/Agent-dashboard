@@ -25,9 +25,12 @@ export function seedDemo(store, usage) {
     [240, 'working', { task: '訂一月去東京的機票' }], [22, 'error', { message: '航空公司網站登入失敗，需要重新連結帳號' }]]);
   play({ platform: 'local', key: 'ollama', name: 'Ollama', source: 'probe' }, [[700, 'idle'], [0.1, 'idle', { message: '已載入 qwen3:14b' }]]);
   play({ platform: 'local', key: 'lmstudio', name: 'LM Studio', source: 'probe' }, [[600, 'idle'], [330, 'offline'], [0.1, 'offline', { message: '連不上服務' }]]);
+  play({ platform: 'gemini', key: 'g1', name: 'travel-site', source: 'hook' }, [
+    [160, 'working', { task: '整理首頁圖片的替代文字' }], [18, 'working', { activity: 'view_file：index.html' }], [2, 'working', { activity: 'replace_file_content：index.html' }]]);
   store.now = real;
   const H = 3600_000;
   usage.set('claude', [{ minutes: 300, used: 64, resetsAt: end + 2.2 * H }, { minutes: 10_080, used: 71, resetsAt: end + 74 * H }], 'demo');
+  usage.set('gemini', [{ minutes: 300, used: 35, resetsAt: end + 3 * H }, { minutes: 10_080, used: 46, resetsAt: end + 96 * H }], 'demo');
   usage.set('chatgpt', [{ minutes: 300, used: 12, resetsAt: end + 1.5 * H }, { minutes: 10_080, used: 28, resetsAt: end + 50 * H }], 'demo');
 }
 

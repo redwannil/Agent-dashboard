@@ -39,6 +39,17 @@ export function withHooks(settings, platform) {
   return { ...out, hooks };
 }
 
+/** Antigravity groups handlers under a name, so ours is one removable entry. */
+export function withAntigravityHooks(settings) {
+  const handler = { type: 'command', command: `node "${SCRIPT}" gemini`, timeout: 5 };
+  return { ...settings, 'agent-dashboard': {
+    SessionStart: [handler], PreInvocation: [handler], Stop: [handler],
+    PreToolUse: [{ matcher: '*', hooks: [handler] }], PostToolUse: [{ matcher: '*', hooks: [handler] }],
+  } };
+}
+
+export function withoutAntigravityHooks({ 'agent-dashboard': _, ...rest }) { return rest; }
+
 const lineIsOurs = (s) => Boolean(s.statusLine?.command?.includes(STATUSLINE));
 
 /** Usage only reaches the outside through the status line, so ours wraps the user's. */
@@ -58,7 +69,10 @@ function main() {
   const targets = [
     ['claude-code', process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'],
     ['codex', process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'hooks.json'],
+    ['gemini', path.join(os.homedir(), '.gemini', 'config'), 'hooks.json'],
   ];
+  const gemini = path.join(os.homedir(), '.gemini');
+  if (['antigravity-cli', 'antigravity'].some((d) => fs.existsSync(path.join(gemini, d)))) fs.mkdirSync(path.join(gemini, 'config'), { recursive: true });
   for (const [platform, dir, name] of targets) {
     if (!fs.existsSync(dir)) { console.log(`略過 ${platform}：找不到 ${dir}`); continue; }
     const file = path.join(dir, name);
@@ -67,7 +81,8 @@ function main() {
     let settings;
     try { settings = JSON.parse(text?.trim() || '{}'); }
     catch (e) { console.error(`略過 ${platform}：${file} 不是有效的 JSON，沒有更動（${e.message}）`); process.exitCode = 1; continue; }
-    let result = remove ? withoutHooks(settings) : withHooks(settings, platform);
+    let result = platform === 'gemini' ? (remove ? withoutAntigravityHooks(settings) : withAntigravityHooks(settings))
+      : remove ? withoutHooks(settings) : withHooks(settings, platform);
     if (platform === 'claude-code') {
       if (remove) {
         const original = fs.existsSync(ORIGINAL) ? JSON.parse(fs.readFileSync(ORIGINAL, 'utf8')) : null;

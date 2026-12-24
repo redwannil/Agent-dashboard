@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Store, HISTORY_MS } from '../src/store.mjs';
-import { hookToReport, slimHook } from '../src/hooks.mjs';
+import { hookToReport, slimHook, fromAntigravity } from '../src/hooks.mjs';
 import { runProbe } from '../src/probes.mjs';
 import { createServer } from '../src/server.mjs';
-import { Usage, claudeWindows, codexWindows, readCodexLimits } from '../src/usage.mjs';
-import { withHooks, withoutHooks, withStatusLine, withoutStatusLine } from '../bin/install-hooks.mjs';
+import { Usage, claudeWindows, codexWindows, antigravityWindows, readCodexLimits } from '../src/usage.mjs';
+import { withHooks, withoutHooks, withStatusLine, withoutStatusLine, withAntigravityHooks, withoutAntigravityHooks } from '../bin/install-hooks.mjs';
 
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)));
 
@@ -157,4 +157,38 @@ test('the status line wrapper restores the original', () => {
   assert.deepEqual(withStatusLine(on), on);
   assert.deepEqual(withoutStatusLine(on, mine.statusLine), mine);
   assert.deepEqual(withoutStatusLine(withStatusLine({}), null), {});
+});
+
+test('usage: reads the Gemini buckets from agy and leaves the third-party ones out', () => {
+  const b = (id, remaining_fraction, reset_time) => ({ id, remaining_fraction, reset_time });
+  const w = antigravityWindows({ command: { name: 'usage', data: { groups: [
+    { buckets: [b('gemini-weekly', 0.75, '2026-12-20T09:42:36Z'), b('gemini-5h', 0.5, '2026-12-13T14:42:36Z')] },
+    { buckets: [b('3p-weekly', 0), b('3p-5h', 1)] }] } } });
+  assert.deepEqual(w.map((x) => [x.minutes, x.used]), [[300, 50], [10_080, 25]]);
+  assert.equal(w[1].resetsAt, Date.UTC(2026, 11, 20, 9, 42, 36));
+  assert.deepEqual(antigravityWindows({}), []);
+});
+
+test('an Antigravity turn moves through the expected statuses', () => {
+  const store = new Store();
+  const fire = (hookEventName, extra = {}) => {
+    const p = slimHook(fromAntigravity({ hookEventName, conversationId: 'C1', rootConversationId: 'C1', cwd: '/x/site', lastUserInput: '改首頁', ...extra }));
+    const r = hookToReport('gemini', p, store.get('gemini:c1'));
+    if (r) store.report(r);
+    return store.get('gemini:c1');
+  };
+  assert.equal(fire('SessionStart').status, 'idle');
+  const a = fire('PreInvocation', { invocationNum: 0 });
+  assert.deepEqual([a.status, a.task, a.name], ['working', '改首頁', 'site']);
+  assert.equal(fire('PreToolUse', { toolCall: { name: 'edit_file', args: { Path: '/x/site/index.html' } } }).activity, 'edit_file：index.html');
+  fire('PreInvocation', { conversationId: 'C2', lastUserInput: '子任務' });
+  assert.equal(fire('Stop', { conversationId: 'C2', fullyIdle: true }).status, 'working');
+  assert.equal(fire('PreToolUse', { toolCall: { name: 'ask_question', args: {} } }).status, 'waiting');
+  assert.equal(fire('PostToolUse', { toolCall: { name: 'ask_question', args: {} } }).status, 'working');
+  assert.equal(fire('Stop', { fullyIdle: false }).status, 'working');
+  assert.equal(fire('Stop', { fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }).status, 'done');
+  assert.equal(fire('Stop', { fullyIdle: true, terminationReason: 'ERROR', error: 'quota' }).message, 'quota');
+  assert.equal(store.list().length, 1);
+  const mine = { lint: { Stop: [] } };
+  assert.deepEqual(withoutAntigravityHooks(withAntigravityHooks(withAntigravityHooks(mine))), mine);
 });
