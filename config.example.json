@@ -3,6 +3,8 @@
   "host": "127.0.0.1",
   "publicUrl": "",
   "expected": ["claude-code", "codex", "duet", "dot", "muse"],
+  "wipLimit": 4,
+  "focusMinutes": 25,
   "staleMinutes": { "default": 20, "duet": 60, "dot": 60, "muse": 60 },
   "probes": [
     { "id": "ollama", "name": "Ollama", "type": "ollama", "url": "http://127.0.0.1:11434" },

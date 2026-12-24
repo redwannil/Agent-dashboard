@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 export const STATUSES = ['waiting', 'error', 'working', 'done', 'idle', 'offline'];
 export const HISTORY_MS = 12 * 3600_000;
 const PRUNE_MS = 24 * 3600_000;
+const PRUNE_OPEN_MS = 7 * 24 * 3600_000;
 const MAX_EVENTS = 40;
 const MAX_AGENTS = 500;
 
@@ -79,11 +80,43 @@ export class Store extends EventEmitter {
     while (a.history.length > 1 && a.history[1].t <= cutoff) a.history.shift();
     if (a.history.length > 500) a.history.splice(0, a.history.length - 500);
     if (before.status !== a.status || before.task !== a.task || before.message !== a.message) {
+      this.updateOpen(a, t);
       a.events.push({ t, status, text: (before.message !== a.message && a.message) || a.task || '' });
       if (a.events.length > MAX_EVENTS) a.events.shift();
     }
     this.changed();
     return a;
+  }
+
+  // `open` is the thing the user still has to look at. It outlives the status:
+  // a result nobody has read yet stays open after its session is closed.
+  updateOpen(a, t) {
+    const kind = a.open?.kind;
+    if (['waiting', 'error', 'done'].includes(a.status)) {
+      a.open = { kind: a.status, t };
+      a.snoozeUntil = null;
+    } else if (a.status === 'working' || (a.status === 'idle' && kind !== 'done') || (a.status === 'offline' && kind === 'waiting')) {
+      a.open = null;
+      a.snoozeUntil = null;
+    }
+  }
+
+  ack(id) {
+    const a = this.agents.get(id);
+    if (!a) return false;
+    a.open = null;
+    a.snoozeUntil = null;
+    this.changed();
+    return true;
+  }
+
+  snooze(id, minutes) {
+    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 7 * 1440) throw new TypeError('minutes is out of range');
+    const a = this.agents.get(id);
+    if (!a) return false;
+    a.snoozeUntil = this.now() + minutes * 60_000;
+    this.changed();
+    return true;
   }
 
   get(id) { return this.agents.get(id); }
@@ -95,9 +128,9 @@ export class Store extends EventEmitter {
   }
 
   prune() {
-    const cutoff = this.now() - PRUNE_MS;
     let n = 0;
     for (const a of this.agents.values()) {
+      const cutoff = this.now() - (a.open ? PRUNE_OPEN_MS : PRUNE_MS);
       if (a.source !== 'probe' && a.lastSeen < cutoff) { this.agents.delete(a.id); n++; }
     }
     if (n) this.changed();

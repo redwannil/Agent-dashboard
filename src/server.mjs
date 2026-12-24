@@ -8,6 +8,7 @@ import { Store } from './store.mjs';
 import { hookToReport } from './hooks.mjs';
 import { handleMcp, externalReport } from './mcp.mjs';
 import { startProbes } from './probes.mjs';
+import { Usage, startCodexUsage } from './usage.mjs';
 import { seedDemo } from './demo.mjs';
 
 const STATIC = {
@@ -35,19 +36,22 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('invalid JSON'), { code: 400 }); }
 }
 
-export function createServer({ store, tokens, config, demo = false }) {
+export function createServer({ store, usage = new Usage(), tokens, config, demo = false }) {
   const clients = new Set();
   const snapshot = () => JSON.stringify({
-    now: Date.now(), demo, expected: config.expected, staleMinutes: config.staleMinutes, agents: store.list(),
+    now: Date.now(), demo, expected: config.expected, staleMinutes: config.staleMinutes,
+    wipLimit: config.wipLimit, focusMinutes: config.focusMinutes, usage: usage.pools, agents: store.list(),
   });
   let pending = null;
-  store.on('change', () => {
+  const push = () => {
     pending ??= setTimeout(() => {
       pending = null;
       const data = `data: ${snapshot()}\n\n`;
       for (const c of clients) c.write(data);
     }, 200);
-  });
+  };
+  store.on('change', push);
+  usage.on('change', push);
   const beat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000);
 
   const server = http.createServer(async (req, res) => {
@@ -71,13 +75,17 @@ export function createServer({ store, tokens, config, demo = false }) {
       res.setHeader('referrer-policy', 'no-referrer');
       res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 
-      if (['/mcp', '/report', '/hook'].includes(p)) {
+      if (['/mcp', '/report', '/hook', '/usage'].includes(p)) {
         if (!canReport) return send(401, { error: 'token required' });
         if (req.method !== 'POST') return send(405, { error: 'use POST' }, { allow: 'POST' });
         const body = await readJson(req);
         if (p === '/mcp') {
           const out = handleMcp(body, store);
           return out ? send(200, out) : send(202, '');
+        }
+        if (p === '/usage') {
+          usage.set(body?.pool, body?.windows, 'statusline');
+          return send(200, { ok: true });
         }
         let report;
         if (p === '/hook') {
@@ -113,6 +121,17 @@ export function createServer({ store, tokens, config, demo = false }) {
       if (p === '/api/setup' && req.method === 'GET') {
         return send(200, { publicUrl: config.publicUrl.replace(/\/+$/, ''), port: config.port, reportToken: tokens.report });
       }
+      if (p === '/api/usage' && req.method === 'POST') {
+        const body = await readJson(req);
+        usage.set(body?.pool, body?.windows, 'manual');
+        return send(200, { ok: true });
+      }
+      const act = /^\/api\/agents\/([^/]+)\/(ack|snooze)$/.exec(p);
+      if (act && req.method === 'POST') {
+        const id = decodeURIComponent(act[1]);
+        const found = act[2] === 'ack' ? store.ack(id) : store.snooze(id, (await readJson(req))?.minutes);
+        return found ? send(200, { ok: true }) : send(404, { error: 'not found' });
+      }
       if (p.startsWith('/api/agents/') && req.method === 'DELETE') {
         return store.remove(decodeURIComponent(p.slice('/api/agents/'.length))) ? send(200, { ok: true }) : send(404, { error: 'not found' });
       }
@@ -133,14 +152,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const config = loadConfig();
   const tokens = loadTokens();
   const store = new Store({ file: demo ? null : path.join(DATA_DIR, 'state.json') });
-  if (demo) seedDemo(store);
-  const server = createServer({ store, tokens, config, demo });
+  const usage = new Usage({ file: demo ? null : path.join(DATA_DIR, 'usage.json') });
+  if (demo) seedDemo(store, usage);
+  const server = createServer({ store, usage, tokens, config, demo });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `連接埠 ${config.port} 已被占用。儀表板可能已經在跑，或在 config.json 換一個 port。` : e);
     process.exit(1);
   });
   server.listen(config.port, config.host, () => {
-    if (!demo) startProbes(config.probes, store);
+    if (!demo) {
+      startProbes(config.probes, store);
+      if (config.expected.some((e) => ['codex', 'dot'].includes(e))) startCodexUsage(usage);
+    }
     store.prune();
     setInterval(() => store.prune(), 3600_000);
     console.log(`\n${demo ? '【示範資料】' : ''}Agent 儀表板已啟動，用這個網址開啟：\n\n  http://localhost:${config.port}/?token=${tokens.admin}\n`);

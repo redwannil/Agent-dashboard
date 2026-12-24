@@ -1,5 +1,5 @@
 // Made-up agents, shown only by `npm run demo` and labelled as such on the page.
-export function seedDemo(store) {
+export function seedDemo(store, usage) {
   const real = store.now;
   const end = Date.now();
   const play = (who, steps) => {
@@ -24,4 +24,7 @@ export function seedDemo(store) {
   play({ platform: 'local', key: 'ollama', name: 'Ollama', source: 'probe' }, [[700, 'idle'], [0.1, 'idle', { message: '已載入 qwen3:14b' }]]);
   play({ platform: 'local', key: 'lmstudio', name: 'LM Studio', source: 'probe' }, [[600, 'idle'], [330, 'offline'], [0.1, 'offline', { message: '連不上服務' }]]);
   store.now = real;
+  const H = 3600_000;
+  usage.set('claude', [{ minutes: 300, used: 64, resetsAt: end + 2.2 * H }, { minutes: 10_080, used: 71, resetsAt: end + 74 * H }], 'demo');
+  usage.set('chatgpt', [{ minutes: 300, used: 12, resetsAt: end + 1.5 * H }, { minutes: 10_080, used: 28, resetsAt: end + 50 * H }], 'demo');
 }

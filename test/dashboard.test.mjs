@@ -5,7 +5,8 @@ import { Store, HISTORY_MS } from '../src/store.mjs';
 import { hookToReport, slimHook } from '../src/hooks.mjs';
 import { runProbe } from '../src/probes.mjs';
 import { createServer } from '../src/server.mjs';
-import { withHooks, withoutHooks } from '../bin/install-hooks.mjs';
+import { Usage, claudeWindows, codexWindows, readCodexLimits } from '../src/usage.mjs';
+import { withHooks, withoutHooks, withStatusLine, withoutStatusLine } from '../bin/install-hooks.mjs';
 
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)));
 
@@ -105,4 +106,55 @@ test('server: tokens, reports, MCP', async (t) => {
   await rpc('tools/call', { name: 'report_status', arguments: { platform: 'dot', status: 'done', task: 'a', task_id: 't1' } });
   assert.equal(store.get('dot:t1').status, 'done');
   assert.equal((await (await rpc('tools/call', { name: 'report_status', arguments: {} })).json()).result.isError, true);
+});
+
+test('results stay open until acknowledged; new work clears them', () => {
+  const store = new Store();
+  const say = (status, message) => store.report({ platform: 'x', status, message, task: 't' }).open?.kind ?? null;
+  assert.equal(say('done', 'ok'), 'done');
+  assert.equal(say('offline'), 'done');
+  assert.equal(say('idle'), 'done');
+  store.ack('x');
+  assert.equal(store.get('x').open, null);
+  assert.equal(say('waiting', 'a?'), 'waiting');
+  store.snooze('x', 30);
+  assert.equal(say('waiting', 'a?'), 'waiting');
+  assert.ok(store.get('x').snoozeUntil);
+  say('waiting', 'b?');
+  assert.equal(store.get('x').snoozeUntil, null);
+  assert.equal(say('working'), null);
+  say('waiting', 'c?');
+  assert.equal(say('offline'), null);
+  assert.throws(() => store.snooze('x', -1), TypeError);
+});
+
+test('usage: an idle session cannot roll the numbers back', () => {
+  const u = new Usage();
+  const at = 1_800_000_000;
+  const line = (used, resets_at) => u.set('claude', claudeWindows({ five_hour: { used_percentage: used, resets_at } }), 'statusline');
+  line(40, at); line(30, at);
+  assert.equal(u.pools.claude.windows[0].used, 40);
+  line(5, at + 18_000); line(90, at);
+  assert.equal(u.pools.claude.windows[0].used, 5);
+  assert.deepEqual(claudeWindows(undefined), []);
+});
+
+test('usage: reads Codex limits over the app-server protocol', async () => {
+  const snap = { limitId: 'codex', primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 100 }, secondary: null };
+  const reply = (body) => ['-e', `require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
+    if(m.id===1)console.log('{"id":1,"result":{}}');if(m.id===2)console.log(JSON.stringify({id:2,...${JSON.stringify(body)}}))})`];
+  assert.deepEqual(await readCodexLimits({ command: process.execPath, args: reply({ result: { rateLimits: snap, rateLimitsByLimitId: { codex: snap } } }) }),
+    [{ name: null, minutes: 300, used: 12, resetsAt: 100_000 }]);
+  await assert.rejects(readCodexLimits({ command: process.execPath, args: reply({ error: { message: 'authentication required' } }) }), /登入/);
+  await assert.rejects(readCodexLimits({ command: 'no-such-codex' }), /找不到/);
+  assert.deepEqual(codexWindows({}), []);
+});
+
+test('the status line wrapper restores the original', () => {
+  const mine = { statusLine: { type: 'command', command: 'my-line', padding: 2 } };
+  const on = withStatusLine(mine);
+  assert.equal(on.statusLine.padding, 2);
+  assert.deepEqual(withStatusLine(on), on);
+  assert.deepEqual(withoutStatusLine(on, mine.statusLine), mine);
+  assert.deepEqual(withoutStatusLine(withStatusLine({}), null), {});
 });

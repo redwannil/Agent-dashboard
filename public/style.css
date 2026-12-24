@@ -43,12 +43,12 @@ h1 { font-size: 30px; line-height: 1.25; font-weight: 650; text-wrap: balance; }
 .row { width: 100%; align-items: center; padding: 12px 16px; border: 0; border-radius: 0; background: none; text-align: left; white-space: normal; }
 .row:focus-visible { outline-offset: -2px; }
 .who { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: center; }
-.icon { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: var(--on, #fff); font-size: 13px; font-weight: 700; line-height: 1; }
+.icon { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: var(--on, #fff); font-size: 13px; font-weight: 700; line-height: 1; }
 .name { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .platform, .sub, .when small { display: block; font-size: 13px; color: var(--ink-2); }
 .task { display: block; }
 .task, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.need .sub { color: var(--ink); white-space: normal; }
+.turn .sub { color: var(--ink); white-space: normal; }
 .when { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
 .strip { position: relative; display: block; height: 14px; }
 .strip i { position: absolute; top: 0; bottom: 0; min-width: 5px; background: var(--c); border-radius: 2px; box-shadow: 0 0 0 1px var(--surface); }
@@ -94,3 +94,35 @@ pre { margin: 0; padding: 9px 12px; background: var(--page); border: 1px solid v
   .detail li { grid-template-columns: 88px 52px minmax(0, 1fr); }
 }
 @media (max-width: 960px) and (pointer: coarse) { button { min-height: 44px; } }
+
+#capacity { color: var(--ink-2); margin-top: 4px; }
+.primary { background: var(--ink); color: var(--page); border-color: var(--ink); }
+.primary:hover { background: var(--ink); opacity: .85; }
+.now { margin-top: 20px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 6px; }
+.now .state { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.now h2 { font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
+.now .msg { max-width: 75ch; overflow-wrap: anywhere; }
+.now .where { color: var(--ink-2); font-size: 14px; }
+.now .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.now a { color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 5px 14px; min-height: 36px; display: inline-flex; align-items: center; text-decoration: none; }
+.now a:hover { background: var(--hover); border-color: var(--ink-2); }
+.focus-panel { margin-top: 20px; padding: 48px 24px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.focus-panel h2 { font-size: 24px; } .focus-panel p { color: var(--ink-2); margin-top: 6px; }
+
+.usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px 36px; margin: 24px 0 8px; }
+.pool h2 { font-size: 14px; font-weight: 600; }
+.pool .shared, .pool .fine { font-size: 13px; color: var(--ink-2); }
+.pool .win { margin-top: 10px; }
+.pool .line { display: flex; justify-content: space-between; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pool .line b { font-weight: 600; }
+.meter { height: 8px; border-radius: 4px; background: var(--offline); margin: 4px 0; overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--working); }
+.meter.low i { background: var(--waiting); } .meter.out i { background: var(--error); }
+.pool button { margin-top: 8px; }
+.fields { display: grid; gap: 14px; margin-top: 18px; justify-items: start; }
+.fields label { display: grid; gap: 4px; }
+.fields input { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 240px; }
+#m-error:empty { display: none; }
+.fold { padding: 4px 0; min-height: 0; border: 0; background: none; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.fold:hover { background: none; text-decoration: underline; }
+.fold span { color: var(--ink-2); font-weight: 400; margin-left: 6px; }

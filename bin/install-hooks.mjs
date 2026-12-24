@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT } from '../src/config.mjs';
+import { ROOT, DATA_DIR } from '../src/config.mjs';
 
 const SCRIPT = path.join(ROOT, 'bin', 'report.mjs').replaceAll('\\', '/');
+const STATUSLINE = path.join(ROOT, 'bin', 'statusline.mjs').replaceAll('\\', '/');
+const ORIGINAL = path.join(DATA_DIR, 'statusline-original.json');
 const COMMON = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'Interrupt', 'SessionEnd'];
 const EVENTS = {
   'claude-code': [...COMMON, 'PostToolUseFailure', 'Notification', 'StopFailure'],
@@ -37,6 +39,20 @@ export function withHooks(settings, platform) {
   return { ...out, hooks };
 }
 
+const lineIsOurs = (s) => Boolean(s.statusLine?.command?.includes(STATUSLINE));
+
+/** Usage only reaches the outside through the status line, so ours wraps the user's. */
+export function withStatusLine(settings) {
+  if (lineIsOurs(settings)) return settings;
+  return { ...settings, statusLine: { ...settings.statusLine, type: 'command', command: `node "${STATUSLINE}"` } };
+}
+
+export function withoutStatusLine(settings, original) {
+  if (!lineIsOurs(settings)) return settings;
+  const { statusLine: _, ...rest } = settings;
+  return original ? { ...rest, statusLine: original } : rest;
+}
+
 function main() {
   const remove = process.argv.includes('--remove');
   const targets = [
@@ -51,7 +67,20 @@ function main() {
     let settings;
     try { settings = JSON.parse(text?.trim() || '{}'); }
     catch (e) { console.error(`略過 ${platform}：${file} 不是有效的 JSON，沒有更動（${e.message}）`); process.exitCode = 1; continue; }
-    const next = JSON.stringify(remove ? withoutHooks(settings) : withHooks(settings, platform), null, 2) + '\n';
+    let result = remove ? withoutHooks(settings) : withHooks(settings, platform);
+    if (platform === 'claude-code') {
+      if (remove) {
+        const original = fs.existsSync(ORIGINAL) ? JSON.parse(fs.readFileSync(ORIGINAL, 'utf8')) : null;
+        result = withoutStatusLine(result, original);
+      } else {
+        if (!lineIsOurs(settings)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+          fs.writeFileSync(ORIGINAL, JSON.stringify(settings.statusLine ?? null));
+        }
+        result = withStatusLine(result);
+      }
+    }
+    const next = JSON.stringify(result, null, 2) + '\n';
     if (next === text) { console.log(`${platform}：已是最新`); continue; }
     if (text !== null) fs.copyFileSync(file, `${file}.bak-${Date.now()}`);
     fs.writeFileSync(file, next);

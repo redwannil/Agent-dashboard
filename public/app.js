@@ -15,9 +15,14 @@ const PLATFORM = {
   'claude-code': 'Claude Code', codex: 'Codex', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務',
 };
 const GROUPS = [
-  ['need', '需要你', ['waiting', 'error']], ['working', '進行中', ['working']], ['done', '已完成', ['done']],
-  ['idle', '待命', ['idle']], ['offline', '離線', ['offline']], ['unknown', '尚未接上', ['unknown']],
+  ['turn', '輪到你'], ['working', '進行中'], ['later', '稍後再看'], ['rest', '不用管'],
 ];
+const PLATFORM_POOL = { 'claude-code': 'claude', duet: 'claude', codex: 'chatgpt', dot: 'chatgpt', muse: 'muse' };
+const POOL = {
+  claude: ['Claude', 'Claude Code、Duet、claude.ai 共用'],
+  chatgpt: ['ChatGPT', 'Codex 和 Dot 交辦的工作共用'],
+  muse: ['Muse', 'Meta 沒有讀取管道，照 App 裡的用量表填寫'],
+};
 const WINDOW = 12 * 3600_000;
 const platformName = (p) => PLATFORM[p] || p;
 
@@ -25,7 +30,7 @@ let state = null;
 let skew = 0; // server clock minus browser clock
 let filter = 'all';
 let connected = false;
-const open = new Set();
+const open = new Set(JSON.parse(sessionStorage.getItem('fold') || '[]'));
 const rows = new Map();
 const now = () => Date.now() + skew;
 
@@ -53,6 +58,48 @@ function agents() {
 
 const isStale = (a) => a.status === 'working'
   && now() - a.lastSeen > (state.staleMinutes[a.platform] ?? state.staleMinutes.default) * 60_000;
+
+const snoozed = (a) => a.snoozeUntil > now();
+/** What the user has to do about this agent, or null. */
+function need(a) {
+  if (a.open) return a.open.kind;
+  return isStale(a) ? 'stale' : null;
+}
+const NEED_ORDER = ['waiting', 'error', 'stale', 'done'];
+const needSince = (a) => a.open?.t ?? a.lastSeen;
+function groupOf(a) {
+  if (need(a)) return snoozed(a) ? 'later' : 'turn';
+  return ['working', 'waiting'].includes(a.status) ? 'working' : 'rest';
+}
+// Blocked agents first, because one answer sets them going again; then oldest first.
+const byNeed = (x, y) => NEED_ORDER.indexOf(need(x)) - NEED_ORDER.indexOf(need(y)) || needSince(x) - needSince(y) || x.id.localeCompare(y.id);
+
+async function act(a, verb, body = {}) {
+  const res = await fetch(`/api/agents/${encodeURIComponent(a.id)}/${verb}`, { method: 'POST', body: JSON.stringify(body) }).catch(() => null);
+  return Boolean(res?.ok);
+}
+function actButtons(a, main) {
+  const kind = need(a);
+  const make = (label, verb, body, cls = '') => {
+    const b = el('button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      if (!(await act(a, verb, body))) { b.disabled = false; b.textContent = '沒有成功，再試一次'; }
+    });
+    return b;
+  };
+  const out = [];
+  if (kind && kind !== 'stale') out.push(make(kind === 'done' ? '驗收完了' : '處理好了', 'ack', {}, main ? 'primary' : ''));
+  if (kind) out.push(make('30 分鐘後再說', 'snooze', { minutes: 30 }), make('明天再說', 'snooze', { minutes: minutesToMorning() }));
+  return out;
+}
+function minutesToMorning() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 0, 0, 0);
+  return Math.round((d - Date.now()) / 60_000);
+}
 
 function makeRow(id) {
   const item = el('div', 'item');
@@ -106,7 +153,7 @@ function drawDetail(r, a) {
   r.detail.hidden = !show;
   if (!a.id.startsWith('?')) r.row.setAttribute('aria-expanded', String(show));
   if (!show) { r.sig = ''; return; }
-  const sig = JSON.stringify([a.events, a.task, a.message, a.url]);
+  const sig = JSON.stringify([a.events, a.task, a.message, a.url, need(a)]);
   if (sig === r.sig) return;
   r.sig = sig;
   const parts = [];
@@ -125,6 +172,7 @@ function drawDetail(r, a) {
     link.href = a.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
     links.append(link);
   }
+  links.append(...actButtons(a, false));
   if (a.source !== 'probe') {
     const del = el('button', '', '從清單移除');
     del.type = 'button';
@@ -155,20 +203,174 @@ function drawRow(a) {
   setText(r.task, lines[0] || '沒有任務說明');
   setText(r.sub, lines[1] || '');
   setText(r.dur, unknown ? '' : ago(now() - a.since));
-  setText(r.note, !unknown && isStale(a) ? `${ago(now() - a.lastSeen)}沒消息` : '');
+  setText(r.note, unknown ? '' : snoozed(a) ? `${stamp(a.snoozeUntil)} 再提醒`
+    : a.status === 'waiting' && !a.open ? '等它繼續' : a.status === 'offline' && a.open?.kind === 'done' ? '待驗收'
+    : isStale(a) ? `${ago(now() - a.lastSeen)}沒消息` : '');
   drawStrip(r, a);
   drawDetail(r, a);
   return r.item;
 }
 
 function drawHeadline(list) {
-  const n = (...s) => list.filter((a) => s.includes(a.status)).length;
-  const need = n('waiting', 'error');
+  const groups = Object.groupBy(list, groupOf);
+  const n = (k) => groups[k]?.length || 0;
+  const turn = n('turn');
   const work = n('working');
-  setText($('headline'), need ? `${need} 個 agent 需要你，${work} 個進行中`
-    : work ? `${work} 個 agent 進行中，沒有事要你處理` : '目前沒有 agent 在工作');
-  document.title = need ? `(${need}) Agent 儀表板` : 'Agent 儀表板';
+  setText($('headline'), focusing() ? '專注中' : turn ? `${turn} 件事輪到你` : work ? '現在沒有事要你處理' : '目前沒有 agent 在工作');
+  document.title = turn && !focusing() ? `(${turn}) Agent 儀表板` : 'Agent 儀表板';
+  const inHand = turn + work + n('later');
+  const limit = state.wipLimit;
+  let text = '';
+  if (inHand > limit) text = `手上有 ${inHand} 件，超過你設的上限 ${limit} 件。先收尾，再派新工作。`;
+  else if (inHand === limit) text = `手上 ${inHand} 件，剛好到上限。收掉一件再派新的。`;
+  else {
+    const pool = roomiest();
+    text = `手上 ${inHand} 件，還可以再派 ${limit - inHand} 件。${pool ? `額度最充裕的是 ${POOL[pool][0]}。` : ''}`;
+  }
+  setText($('capacity'), focusing() ? '' : text);
 }
+
+// --- one thing at a time -------------------------------------------------
+let nowSig = '';
+function drawNow(list) {
+  const a = list.filter((x) => groupOf(x) === 'turn').sort(byNeed)[0];
+  const box = $('now');
+  box.hidden = !a || focusing();
+  if (box.hidden) { nowSig = ''; return; }
+  const kind = need(a);
+  const since = ago(now() - needSince(a));
+  const sig = JSON.stringify([a.id, kind, a.task, a.message, a.url, since]);
+  if (sig === nowSig) return;
+  const hadFocus = box.contains(document.activeElement);
+  nowSig = sig;
+  const s = kind === 'stale' ? 'working' : kind;
+  const line = el('div', 'state');
+  const icon = el('span', 'icon', kind === 'stale' ? '?' : STATUS[s][1]);
+  icon.dataset.s = kind === 'stale' ? 'unknown' : s;
+  icon.setAttribute('aria-hidden', 'true');
+  const pname = platformName(a.platform);
+  const who = a.name && a.name !== pname ? `${a.name}（${pname}）` : pname;
+  const what = { waiting: `在等你，等了 ${since}`, error: `出錯了，${since}前`, stale: `已經 ${since}沒消息，可能卡住了`, done: `做完了，等你驗收 ${since}` }[kind];
+  line.append(icon, el('span', '', `${who}${what}`));
+  const acts = el('div', 'acts');
+  if (a.url) {
+    const link = el('a', '', '開啟這個任務');
+    link.href = a.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    acts.append(link);
+  }
+  acts.append(...actButtons(a, true));
+  const parts = [line, el('h2', '', a.task || '沒有任務說明')];
+  if (a.message) parts.push(el('p', 'msg', a.message));
+  if (a.source === 'hook') parts.push(el('p', 'where', `到 ${a.name} 資料夾的 ${pname} session 處理`));
+  box.replaceChildren(...parts, acts);
+  if (hadFocus) box.querySelector('button, a')?.focus();
+}
+
+// --- focus time ----------------------------------------------------------
+let focusEnd = Number(localStorage.getItem('focusEnd')) || 0;
+const focusing = () => focusEnd > Date.now();
+function setFocus(end) {
+  focusEnd = end;
+  localStorage.setItem('focusEnd', String(end));
+  render();
+}
+$('focus').addEventListener('click', () => setFocus(focusing() ? 0 : Date.now() + state.focusMinutes * 60_000));
+function drawFocus(list) {
+  if (focusEnd && !focusing()) {
+    focusEnd = 0;
+    localStorage.setItem('focusEnd', '0');
+    const n = list.filter((a) => groupOf(a) === 'turn').length;
+    if (notifyOn) new Notification('專注時間結束', { body: n ? `有 ${n} 件事輪到你` : '沒有事要你處理', tag: 'focus' });
+  }
+  const on = focusing();
+  $('focus').setAttribute('aria-pressed', String(on));
+  setText($('focus'), on ? '結束專注' : `專注 ${state.focusMinutes} 分鐘`);
+  for (const id of ['usage', 'board']) $(id).hidden = on;
+  $('focus-panel').hidden = !on;
+  if (!on) return;
+  const n = list.filter((a) => groupOf(a) === 'turn').length;
+  setText($('focus-left'), `還有 ${Math.ceil((focusEnd - Date.now()) / 60_000)} 分鐘`);
+  setText($('focus-count'), n ? `累積了 ${n} 件，結束後再一起看。` : '目前沒有累積的事。');
+}
+
+// --- remaining usage -----------------------------------------------------
+const windowName = (w) => [w.name, w.minutes === 10_080 ? '每週' : w.minutes >= 1440 ? `${Math.round(w.minutes / 1440)} 天` : w.minutes ? `${Math.round(w.minutes / 60)} 小時` : '目前額度'].filter(Boolean).join(' ');
+const visiblePools = () => Object.keys(POOL).filter((p) => state.expected.some((e) => PLATFORM_POOL[e] === p) || state.usage[p]?.windows.length);
+const live = (w) => !w.resetsAt || w.resetsAt > now();
+
+/** Straight-line forecast from the average pace since the window opened. */
+function forecast(w, at) {
+  if (!w.resetsAt || !w.minutes || w.used >= 100) return null;
+  const start = w.resetsAt - w.minutes * 60_000;
+  const elapsed = at - start;
+  if (w.used < 1 || elapsed < w.minutes * 60_000 * 0.05) return null;
+  const total = w.used / (elapsed / (w.minutes * 60_000));
+  return total > 100 ? { runsOut: start + (elapsed * 100) / w.used } : { left: Math.round(100 - total) };
+}
+/** The plan with the most to spare for the time left, by its longest window. */
+function roomiest() {
+  const scored = visiblePools().flatMap((p) => {
+    const u = state.usage[p];
+    if (!u?.windows.length || !u.windows.every((w) => live(w) && w.used < 95)) return [];
+    const w = [...u.windows].sort((x, y) => (y.minutes || 0) - (x.minutes || 0))[0];
+    if (!w.resetsAt || !w.minutes) return [];
+    return [[p, 100 - w.used - ((w.resetsAt - now()) / (w.minutes * 60_000)) * 100]];
+  }).sort((x, y) => y[1] - x[1]);
+  return scored.length > 1 ? scored[0][0] : null;
+}
+
+let usageSig = '';
+function drawUsage() {
+  const sig = JSON.stringify([state.usage, state.expected, Math.floor(now() / 60_000)]);
+  if (sig === usageSig) return;
+  const hadFocus = $('usage').contains(document.activeElement);
+  usageSig = sig;
+  $('usage').replaceChildren(...visiblePools().map((p) => {
+    const u = state.usage[p];
+    const box = el('div', 'pool');
+    box.append(el('h2', '', `${POOL[p][0]} 剩餘用量`), el('p', 'shared', POOL[p][1]));
+    for (const w of u?.windows || []) {
+      const row = el('div', 'win');
+      const line = el('div', 'line');
+      const left = Math.round(100 - w.used);
+      line.append(el('span', '', windowName(w)), el('b', '', live(w) ? `剩 ${left}%` : '已重置'));
+      row.append(line);
+      if (live(w)) {
+        const meter = el('div', `meter${left <= 5 ? ' out' : left <= 20 ? ' low' : ''}`);
+        meter.append(el('i'));
+        meter.firstChild.style.width = `${left}%`;
+        const f = forecast(w, u.updatedAt);
+        const hint = left <= 0 ? '用完了' : f?.runsOut ? `照目前速度，${stamp(f.runsOut)} 左右用完` : f ? `照目前速度，重置時還會剩 ${f.left}%` : '';
+        row.append(meter, el('p', 'fine', [w.resetsAt && `${stamp(w.resetsAt)} 重置`, hint].filter(Boolean).join('。')));
+      } else row.append(el('p', 'fine', '等下一次使用後更新'));
+      box.append(row);
+    }
+    const notes = [];
+    if (u?.error) notes.push(u.error);
+    else if (!u?.windows.length && p === 'claude') notes.push('執行 npm run hooks:install，再用一次 Claude Code 就會出現');
+    if (u?.updatedAt && now() - u.updatedAt > 10 * 60_000) notes.push(`${ago(now() - u.updatedAt)}前的數字`);
+    if (notes.length) box.append(el('p', 'fine', notes.join('。')));
+    if (p === 'muse') {
+      const b = el('button', '', u?.windows.length ? '更新數字' : '填寫用量');
+      b.type = 'button';
+      b.addEventListener('click', () => { $('m-error').textContent = ''; $('manual').showModal(); });
+      box.append(b);
+    }
+    return box;
+  }));
+  if (hadFocus) $('usage').querySelector('button')?.focus();
+}
+$('close-manual').addEventListener('click', () => $('manual').close());
+$('m-save').addEventListener('click', async () => {
+  const left = $('m-left').valueAsNumber;
+  if (!(left >= 0 && left <= 100)) { $('m-error').textContent = '請填 0 到 100 之間的數字。'; return; }
+  const reset = $('m-reset').value ? new Date($('m-reset').value).getTime() + skew : null;
+  if (reset && reset < now()) { $('m-error').textContent = '重置時間要在未來。'; return; }
+  const body = JSON.stringify({ pool: 'muse', windows: [{ minutes: 10_080, used: 100 - left, resetsAt: reset }] });
+  const res = await fetch('/api/usage', { method: 'POST', body }).catch(() => null);
+  if (!res?.ok) { $('m-error').textContent = '沒有存成功，請再試一次。'; return; }
+  $('manual').close();
+});
 
 function drawFilters(list) {
   const present = [...new Set(list.map((a) => a.platform))];
@@ -192,24 +394,44 @@ function render() {
   if (!state) return;
   const all = agents();
   drawHeadline(all);
+  drawFocus(all);
+  drawNow(all);
+  drawUsage();
   drawFilters(all);
   const list = all.filter((a) => filter === 'all' || a.platform === filter);
   const root = $('groups');
   let at = 0;
-  for (const [key, title, statuses] of GROUPS) {
-    const mine = list.filter((a) => statuses.includes(a.status))
-      .sort((x, y) => (key === 'need' ? x.since - y.since : (y.since || 0) - (x.since || 0)) || x.id.localeCompare(y.id));
+  for (const [key, title] of GROUPS) {
+    let mine = list.filter((a) => groupOf(a) === key)
+      .sort(key === 'turn' ? byNeed : (x, y) => (y.since || 0) - (x.since || 0) || x.id.localeCompare(y.id));
+    // The first one is already shown in full above.
+    if (key === 'turn' && filter === 'all') mine = mine.slice(1);
     let g = groupNodes.get(key);
     if (!g) {
       const section = el('section', `group ${key}`);
-      const h = el('h2', '', title);
-      const count = h.appendChild(el('span'));
+      const h = el('h2');
+      // What needs no attention stays folded until asked for.
+      const label = key === 'rest' ? h.appendChild(el('button', 'fold')) : h;
+      const name = label.appendChild(document.createTextNode(title));
+      const count = label.appendChild(el('span'));
       const box = el('div', 'list');
       section.append(h, box);
-      groupNodes.set(key, g = { section, count, box });
+      if (key === 'rest') {
+        label.type = 'button';
+        label.addEventListener('click', () => {
+          open.has('#rest') ? open.delete('#rest') : open.add('#rest');
+          sessionStorage.setItem('fold', JSON.stringify(open.has('#rest') ? ['#rest'] : []));
+          render();
+        });
+      }
+      groupNodes.set(key, g = { section, count, box, label, name });
     }
     if (!mine.length) { g.section.remove(); g.box.replaceChildren(); continue; }
-    setText(g.count, String(mine.length));
+    if (key === 'turn') setText(g.name, filter === 'all' ? '接下來輪到你' : title);
+    const folded = key === 'rest' && !open.has('#rest');
+    if (key === 'rest') g.label.setAttribute('aria-expanded', String(!folded));
+    g.box.hidden = folded;
+    setText(g.count, key === 'rest' ? `${mine.length} 個，${folded ? '展開' : '收起'}` : String(mine.length));
     // Move only what is out of place, so focus and clicks survive updates.
     mine.forEach((a, i) => {
       const node = drawRow(a);
@@ -234,7 +456,7 @@ const drawNotify = () => {
   $('notify').textContent = notifyOn ? '通知已開啟' : '通知我';
 };
 if (!('Notification' in window)) $('notify').hidden = true;
-$('notify').title = '有 agent 等你處理、出錯或完成時，跳出桌面通知';
+$('notify').title = '只在 agent 等你或出錯時通知。完成的會排進清單，不打斷你';
 $('notify').addEventListener('click', async () => {
   if (!notifyOn && (await Notification.requestPermission()) !== 'granted') {
     $('notify').textContent = '瀏覽器封鎖了通知';
@@ -247,11 +469,11 @@ $('notify').addEventListener('click', async () => {
 drawNotify();
 
 function notifyChanges(before, after) {
-  if (!notifyOn || !before) return;
+  if (!notifyOn || !before || focusing()) return;
   const old = new Map(before.agents.map((a) => [a.id, a]));
   for (const a of after.agents) {
     const prev = old.get(a.id);
-    if (!['waiting', 'error', 'done'].includes(a.status) || (prev?.status === a.status && prev.since === a.since)) continue;
+    if (!['waiting', 'error'].includes(a.open?.kind) || prev?.open?.t === a.open.t) continue;
     const n = new Notification(`${a.name || platformName(a.platform)}：${STATUS[a.status][0]}`, { body: a.message || a.task || '', tag: a.id });
     n.onclick = () => { window.focus(); n.close(); };
   }
@@ -271,7 +493,7 @@ stream.onerror = () => {
   connected = false;
   if (state) render(); else $('headline').textContent = '連不上儀表板服務';
 };
-setInterval(render, 15_000);
+setInterval(render, 10_000);
 
 // --- legend and tooltip --------------------------------------------------
 for (const s of ['working', 'waiting', 'error', 'done', 'idle', 'offline']) {

@@ -11,18 +11,24 @@
 <main>
   <p id="banner" class="banner" role="status" hidden></p>
   <header>
-    <h1 id="headline">載入中…</h1>
+    <div><h1 id="headline">載入中…</h1><p id="capacity"></p></div>
     <div class="actions">
+      <button id="focus" type="button" aria-pressed="false">專注</button>
       <button id="notify" type="button" aria-pressed="false">通知我</button>
       <button id="open-setup" type="button">接上 agent</button>
     </div>
   </header>
+  <section id="focus-panel" class="focus-panel" hidden><h2 id="focus-left"></h2><p id="focus-count"></p></section>
+  <section id="now" class="now" aria-label="現在處理這件" hidden></section>
+  <section id="usage" class="usage" aria-label="剩餘用量"></section>
+  <div id="board">
   <div class="tools">
     <div id="filters" class="filters" role="group" aria-label="依平台篩選"></div>
     <ul id="legend" class="legend" aria-label="時間軸圖例"></ul>
   </div>
   <div class="axis" aria-hidden="true"><div><span>12 小時前</span><span>6 小時前</span><span>現在</span></div></div>
   <div id="groups"></div>
+  </div>
 </main>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 
@@ -30,7 +36,7 @@
   <div class="dialog-head"><h2 id="setup-title">接上 agent</h2><button id="close-setup" type="button">關閉</button></div>
   <section>
     <h3>Claude Code、Codex</h3>
-    <p>在這個專案的資料夾執行一次，之後新開的 session 會自動出現。</p>
+    <p>在這個專案的資料夾執行一次，之後新開的 session 和 Claude 的剩餘用量會自動出現。</p>
     <div class="snippet"><pre id="s-hooks">npm run hooks:install</pre><button type="button" data-copy="s-hooks">複製</button></div>
   </section>
   <section>
@@ -49,6 +55,15 @@
     <h3>地端服務</h3>
     <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。</p>
   </section>
+</dialog>
+<dialog id="manual" aria-labelledby="manual-title">
+  <div class="dialog-head"><h2 id="manual-title">填寫用量</h2><button id="close-manual" type="button">取消</button></div>
+  <div class="fields">
+    <label>還剩多少（%）<input id="m-left" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>什麼時候重置（可不填）<input id="m-reset" type="datetime-local"></label>
+    <p id="m-error" role="alert"></p>
+    <button id="m-save" type="button" class="primary">儲存</button>
+  </div>
 </dialog>
 <script src="/app.js" type="module"></script>
 </body>

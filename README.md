@@ -1,6 +1,6 @@
 # Agent 儀表板
 
-在一個畫面看到所有 AI agent 的狀態：誰在等你、誰在忙、誰做完了、誰出錯了，以及每個 agent 過去 12 小時在做什麼。
+在一個畫面看到所有 AI agent 的狀態：誰在等你、誰在忙、誰做完了、誰出錯了，每個 agent 過去 12 小時在做什麼，還有各家訂閱的剩餘用量。
 
 在你自己的電腦上執行，資料只存在本機的 `data/`。需要 Node.js 20 以上，沒有其他依賴套件。
 
@@ -20,6 +20,23 @@ npm start
 
 用終端機印出的網址開啟（網址裡有登入用的 token，登入一次後瀏覽器會記住）。
 
+## 怎麼用最省力
+
+- **一次只看一件。** 最上面的卡片是現在該處理的那件：先是卡住等你的，再來是出錯的、太久沒消息的、等你驗收的。按「處理好了」或「驗收完了」就換下一件，不想現在做就延後。
+- **做完不等於結束。** agent 完成的工作會留著，直到你驗收，關掉 session 也不會消失。
+- **控制手上的件數。** 進行中、等你處理和延後的加起來超過 `wipLimit`（預設 4）時，畫面會提醒你先收尾。還有空位時，會告訴你哪一家的額度最充裕。
+- **少被打斷。** 桌面通知只在 agent 等你或出錯時出現。按「專注」會連這些都先收著，時間到再一次告訴你。
+
+## 剩餘用量
+
+| 訂閱 | 來源 |
+|---|---|
+| Claude（Claude Code、Duet、claude.ai 共用） | Claude Code 的 status line。你用 Claude Code 時才會更新 |
+| ChatGPT（Codex 和 Dot 交辦的工作） | 每 5 分鐘詢問本機已登入的 Codex CLI |
+| Muse | 手動填寫，照 Muse App 裡的用量表 |
+
+儀表板不會讀取你的登入憑證。「照目前速度」是用這個週期到目前為止的平均速度直線推估，只供參考。
+
 ## 接上你的 agent
 
 | Agent | 怎麼接 | 看得到什麼 |
@@ -31,7 +48,7 @@ npm start
 
 ### Claude Code、Codex
 
-`npm run hooks:install` 會在 `~/.claude/settings.json` 和 `~/.codex/hooks.json` 加上 hooks，保留你原有的設定，並先備份。之後新開的 session 會自動出現。Codex 還要執行 `/hooks` 信任它們。
+`npm run hooks:install` 會在 `~/.claude/settings.json` 和 `~/.codex/hooks.json` 加上 hooks，保留你原有的設定，並先備份。它也會接管 Claude Code 的 status line 來取得用量：你原本有設定的話照常顯示，沒有的話會顯示剩餘用量。之後新開的 session 會自動出現。Codex 還要執行 `/hooks` 信任它們。
 
 移除用 `npm run hooks:remove`。搬動這個資料夾之前先移除，搬完再重新安裝。
 
@@ -65,6 +82,8 @@ report token 在 `data/tokens.json`。`status` 可用 `working`、`waiting`、`e
 
 - `expected`：還沒回報也要列出的平台
 - `staleMinutes`：進行中但多久沒回報要標示「沒消息」
+- `wipLimit`：手上最多幾件
+- `focusMinutes`：專注時段的長度
 - `probes`：要偵測的地端服務，`type` 是 `ollama` 或 `http`
 
 超過 24 小時沒有回報的 agent 會自動從清單移除。
