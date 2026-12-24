@@ -1,3 +1,5 @@
+import { drawOffice, drawMissions, flyParcels } from '/office.js';
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -12,7 +14,7 @@ const STATUS = {
   done: ['已完成', '✓'], idle: ['待命', '–'], offline: ['離線', '○'], unknown: ['尚未接上', '?'],
 };
 const PLATFORM = {
-  'claude-code': 'Claude Code', codex: 'Codex', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務',
+  'claude-code': 'Claude Code', codex: 'Codex', duet: 'Claude Duet', dot: 'ChatGPT Dot', muse: 'Muse', local: '地端服務', mission: '協作任務',
 };
 const GROUPS = [
   ['turn', '輪到你'], ['working', '進行中'], ['later', '稍後再看'], ['rest', '不用管'],
@@ -90,7 +92,13 @@ function actButtons(a, main) {
     return b;
   };
   const out = [];
-  if (kind && kind !== 'stale') out.push(make(kind === 'done' ? '驗收完了' : '處理好了', 'ack', {}, main ? 'primary' : ''));
+  if (a.source === 'mission' && a.status !== 'working') {
+    const b = el('button', '', '看成果');
+    b.type = 'button';
+    b.addEventListener('click', () => openMission(a.id.slice('mission:'.length)));
+    out.push(b);
+  }
+  if (kind && kind !== 'stale') out.push(make(kind === 'done' ? '驗收完了' : a.source === 'mission' && kind === 'waiting' ? '就這樣收下' : '處理好了', 'ack', {}, main ? 'primary' : ''));
   if (kind) out.push(make('30 分鐘後再說', 'snooze', { minutes: 30 }), make('明天再說', 'snooze', { minutes: minutesToMorning() }));
   return out;
 }
@@ -173,7 +181,7 @@ function drawDetail(r, a) {
     links.append(link);
   }
   links.append(...actButtons(a, false));
-  if (a.source !== 'probe') {
+  if (a.source !== 'probe' && !(a.source === 'mission' && a.status === 'working')) {
     const del = el('button', '', '從清單移除');
     del.type = 'button';
     del.addEventListener('click', async () => {
@@ -285,7 +293,9 @@ function drawFocus(list) {
   const on = focusing();
   $('focus').setAttribute('aria-pressed', String(on));
   setText($('focus'), on ? '結束專注' : `專注 ${state.focusMinutes} 分鐘`);
-  for (const id of ['usage', 'board']) $(id).hidden = on;
+  $('views').hidden = on;
+  $('office-view').hidden = on || view !== 'office';
+  for (const id of ['usage', 'board']) $(id).hidden = on || view !== 'list';
   $('focus-panel').hidden = !on;
   if (!on) return;
   const n = list.filter((a) => groupOf(a) === 'turn').length;
@@ -397,6 +407,7 @@ function render() {
   drawFocus(all);
   drawNow(all);
   drawUsage();
+  drawTeam(all);
   drawFilters(all);
   const list = all.filter((a) => filter === 'all' || a.platform === filter);
   const root = $('groups');
@@ -479,6 +490,98 @@ function notifyChanges(before, after) {
   }
 }
 
+// --- office view and missions --------------------------------------------
+let view = localStorage.getItem('view') === 'list' ? 'list' : 'office';
+function setView(v) {
+  view = v;
+  localStorage.setItem('view', v);
+  render();
+}
+for (const b of $('views').children) b.addEventListener('click', () => setView(b.dataset.v));
+
+function poolLeft(pool) {
+  const ws = (state.usage[pool]?.windows || []).filter(live);
+  return ws.length ? Math.min(...ws.map((w) => 100 - w.used)) : null;
+}
+function drawTeam(all) {
+  for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.v === view));
+  if (view !== 'office' || focusing()) return;
+  drawOffice($('office'), state, {
+    el, setText, need, isSnoozed: snoozed, left: poolLeft, turn: all.filter((a) => groupOf(a) === 'turn').length,
+    openNow: () => { if (!$('now').hidden) $('now').scrollIntoView({ block: 'center' }); },
+    openMember: (id, mood) => {
+      if (mood === 'absent') return openSetup();
+      filter = id === 'ollama' ? 'local' : id;
+      setView('list');
+    },
+  });
+  drawMissions($('missions'), state, {
+    el, openMission,
+    stop: async (id, b) => { b.disabled = true; if (!(await post(`/api/missions/${id}/stop`)).ok) { b.disabled = false; b.textContent = '沒有停成功，再試一次'; } },
+  });
+}
+
+async function post(url, body = {}) {
+  const res = await fetch(url, { method: 'POST', body: JSON.stringify(body) }).catch(() => null);
+  if (!res) return { error: '連不上儀表板服務' };
+  const out = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, ...out } : { error: out.error || `HTTP ${res.status}` };
+}
+for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
+
+$('open-mission').addEventListener('click', () => {
+  $('nm-error').textContent = '';
+  $('nm-dirs').replaceChildren(...[...new Set(state.missions.map((m) => m.source).filter(Boolean))].map((d) => { const o = el('option'); o.value = d; return o; }));
+  $('new-mission').showModal();
+});
+$('nm-go').addEventListener('click', async () => {
+  $('nm-go').disabled = true;
+  const r = await post('/api/missions', { goal: $('nm-goal').value, criteria: $('nm-criteria').value, dir: $('nm-dir').value, split: $('nm-split').checked });
+  $('nm-go').disabled = false;
+  if (!r.ok) { $('nm-error').textContent = r.error; return; }
+  $('nm-goal').value = $('nm-criteria').value = '';
+  $('new-mission').close();
+  setView('office');
+});
+
+let shown = null;
+async function openMission(id) {
+  const res = await fetch(`/api/missions/${id}`).catch(() => null);
+  const m = res?.ok ? await res.json() : null;
+  shown = id;
+  $('rv-error').textContent = $('rv-note').value = '';
+  $('revise').hidden = !m;
+  $('rv-ok').hidden = !m || m.accepted || !['done', 'undecided'].includes(m.status);
+  const parts = [];
+  if (!m) parts.push(el('p', '', '讀不到這個任務，可能已經被移除。'));
+  else {
+    parts.push(el('p', 'full', m.goal));
+    if (m.error) parts.push(el('p', '', m.error));
+    if (m.summary) parts.push(el('h3', '', '審查結論'), el('p', '', m.summary));
+    if (m.issues.length) {
+      const ul = el('ul');
+      for (const i of m.issues) ul.append(el('li', '', `${i.must ? '要修：' : '建議：'}${i.text}`));
+      parts.push(ul);
+    }
+    if (m.result) parts.push(el('h3', '', '成果'), el('pre', '', m.result));
+    parts.push(el('h3', '', '檔案'), el('p', '', m.path));
+    if (m.commit) parts.push(el('p', '', m.commit));
+    else if (m.branch) parts.push(el('p', '', '看過沒問題，就在原本的專案裡執行：'), el('pre', '', `git merge ${m.branch}`));
+  }
+  $('result-body').replaceChildren(...parts);
+  $('result').showModal();
+}
+$('rv-ok').addEventListener('click', async () => {
+  const r = await post(`/api/agents/${encodeURIComponent(`mission:${shown}`)}/ack`);
+  if (!r.ok) { $('rv-error').textContent = r.error; return; }
+  $('result').close();
+});
+$('rv-go').addEventListener('click', async () => {
+  const r = await post(`/api/missions/${shown}/revise`, { note: $('rv-note').value });
+  if (!r.ok) { $('rv-error').textContent = r.error; return; }
+  $('result').close();
+});
+
 // --- live data -----------------------------------------------------------
 const stream = new EventSource('/api/stream');
 stream.onmessage = (e) => {
@@ -486,8 +589,10 @@ stream.onmessage = (e) => {
   skew = next.now - Date.now();
   connected = true;
   notifyChanges(state, next);
+  const before = state;
   state = next;
   render();
+  if (view === 'office' && !focusing()) flyParcels(before, next);
 };
 stream.onerror = () => {
   connected = false;
@@ -526,8 +631,9 @@ async function openSetup() {
   $('s-mcp').textContent = `${url}/mcp/${s.reportToken}`;
   const rule = '開始任務、換到下一步、需要我決定或核准、完成、失敗時';
   const fields = 'platform 填你是誰（duet、dot 或 muse）；status 用 working、waiting（等我）、done 或 error；task 用一句話寫任務；message 寫你需要我做什麼，或結果是什麼。同時做多件事時，每件事給一個固定的 task_id。不要放密碼或個人敏感資料。';
-  $('s-mcp-prompt').textContent = `從現在起，${rule}，都呼叫 report_status 工具更新我的 agent 儀表板。${fields}`;
-  $('s-http-prompt').textContent = `從現在起，${rule}，都用 HTTP POST 更新我的 agent 儀表板。${fields}\n\ncurl -X POST '${url}/report/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","status":"working","task":"整理報價單"}'`;
+  const care = '寄送、付款、訂購、刪除之前，一定先問我。';
+  $('s-mcp-prompt').textContent = `從現在起，${rule}，都呼叫 report_status 工具更新我的 agent 儀表板。${fields}\n\n另外每 30 分鐘呼叫一次 get_next_task 看有沒有工作。有的話照 instructions 做完，再用 submit_result 交出完整成果。${care}`;
+  $('s-http-prompt').textContent = `從現在起，${rule}，都用 HTTP POST 更新我的 agent 儀表板。${fields}\n\ncurl -X POST '${url}/report/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","status":"working","task":"整理報價單"}'\n\n另外每 30 分鐘用下面第一個指令領工作。有的話照 instructions 做完，再用第二個指令交出完整成果，platform 一樣填你自己。${care}\n\ncurl -X POST '${url}/task/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot"}'\ncurl -X POST '${url}/result/${s.reportToken}' -H 'content-type: application/json' -d '{"platform":"dot","job_id":"<job_id>","result":"<完整成果>"}'`;
 }
 $('open-setup').addEventListener('click', openSetup);
 $('close-setup').addEventListener('click', () => $('setup').close());

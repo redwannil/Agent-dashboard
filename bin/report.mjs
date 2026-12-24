@@ -4,6 +4,9 @@
 import { loadConfig, loadTokens } from '../src/config.mjs';
 import { slimHook } from '../src/hooks.mjs';
 
+// Sessions started by a mission are shown as that mission, not one by one.
+if (process.env.AGENT_DASHBOARD_MISSION) process.exit(0);
+
 try {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);

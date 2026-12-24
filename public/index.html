@@ -13,6 +13,7 @@
   <header>
     <div><h1 id="headline">載入中…</h1><p id="capacity"></p></div>
     <div class="actions">
+      <button id="open-mission" type="button" class="primary">派任務</button>
       <button id="focus" type="button" aria-pressed="false">專注</button>
       <button id="notify" type="button" aria-pressed="false">通知我</button>
       <button id="open-setup" type="button">接上 agent</button>
@@ -20,6 +21,8 @@
   </header>
   <section id="focus-panel" class="focus-panel" hidden><h2 id="focus-left"></h2><p id="focus-count"></p></section>
   <section id="now" class="now" aria-label="現在處理這件" hidden></section>
+  <div id="views" class="views" role="group" aria-label="顯示方式"><button type="button" data-v="office">辦公室</button><button type="button" data-v="list">清單</button></div>
+  <div id="office-view"><section id="office" class="office" aria-label="辦公室"></section><section id="missions" class="missions" aria-label="協作任務"></section></div>
   <section id="usage" class="usage" aria-label="剩餘用量"></section>
   <div id="board">
   <div class="tools">
@@ -43,9 +46,9 @@
     <h3>Claude Duet、ChatGPT Dot、Muse</h3>
     <p id="public-note"></p>
     <h4>方法一：自訂 MCP connector</h4>
-    <p>把這個網址加成自訂 connector，不需要登入。網址裡有只能回報狀態的 token，請當成密碼保管。</p>
+    <p>把這個網址加成自訂 connector，不需要登入。網址裡的 token 可以回報狀態和領工作，請當成密碼保管。</p>
     <div class="snippet"><pre id="s-mcp"></pre><button type="button" data-copy="s-mcp">複製</button></div>
-    <p>再把這段話交給 agent，請它長期遵守：</p>
+    <p>再把這段話交給 agent，請它長期遵守。它會回報狀態，也會自己來領工作：</p>
     <div class="snippet"><pre id="s-mcp-prompt"></pre><button type="button" data-copy="s-mcp-prompt">複製</button></div>
     <h4>方法二：直接用 HTTP 回報</h4>
     <p>如果 agent 加不了自訂 connector，但能在自己的電腦上執行指令，改給它這段：</p>
@@ -53,8 +56,29 @@
   </section>
   <section>
     <h3>地端服務</h3>
-    <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。</p>
+    <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。Ollama 裝了模型就會加入團隊，接簡單的寫作和審查。</p>
   </section>
+</dialog>
+<dialog id="new-mission" aria-labelledby="nm-title">
+  <div class="dialog-head"><h2 id="nm-title">派任務</h2><button type="button" data-close>取消</button></div>
+  <div class="fields">
+    <label class="wide">要完成什麼<textarea id="nm-goal" rows="3"></textarea></label>
+    <label class="wide">怎樣算完成（寫得越清楚，越少回頭問你）<textarea id="nm-criteria" rows="2"></textarea></label>
+    <label class="wide">專案資料夾的完整路徑（要改程式才填）<input id="nm-dir" list="nm-dirs" autocomplete="off" spellcheck="false"><datalist id="nm-dirs"></datalist></label>
+    <label class="check"><input id="nm-split" type="checkbox" checked>自動拆成步驟，分給不同 agent</label>
+    <p>會從最後一次 commit 開始，在獨立的資料夾和分支上做，不會動到你正在改的檔案，也不會自動合併。</p>
+    <p id="nm-error" role="alert"></p>
+    <button id="nm-go" type="button" class="primary">開始</button>
+  </div>
+</dialog>
+<dialog id="result" aria-labelledby="result-title">
+  <div class="dialog-head"><h2 id="result-title">任務成果</h2><button type="button" data-close>關閉</button></div>
+  <div id="result-body"></div>
+  <div class="fields" id="revise">
+    <label class="wide">想改什麼<textarea id="rv-note" rows="2"></textarea></label>
+    <p id="rv-error" role="alert"></p>
+    <div class="actions"><button id="rv-ok" type="button" class="primary">驗收完了</button><button id="rv-go" type="button">退回修改</button></div>
+  </div>
 </dialog>
 <dialog id="manual" aria-labelledby="manual-title">
   <div class="dialog-head"><h2 id="manual-title">填寫用量</h2><button id="close-manual" type="button">取消</button></div>

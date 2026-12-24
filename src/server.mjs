@@ -9,11 +9,14 @@ import { hookToReport } from './hooks.mjs';
 import { handleMcp, externalReport } from './mcp.mjs';
 import { startProbes } from './probes.mjs';
 import { Usage, startCodexUsage } from './usage.mjs';
-import { seedDemo } from './demo.mjs';
+import { Team, buildMembers } from './members.mjs';
+import { Missions } from './missions.mjs';
+import { seedDemo, demoTeam } from './demo.mjs';
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/office.js': ['office.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -36,11 +39,13 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('invalid JSON'), { code: 400 }); }
 }
 
-export function createServer({ store, usage = new Usage(), tokens, config, demo = false }) {
+export function createServer({ store, usage = new Usage(), missions = null, tokens, config, demo = false }) {
   const clients = new Set();
   const snapshot = () => JSON.stringify({
     now: Date.now(), demo, expected: config.expected, staleMinutes: config.staleMinutes,
     wipLimit: config.wipLimit, focusMinutes: config.focusMinutes, usage: usage.pools, agents: store.list(),
+    missions: missions?.view() ?? [], members: (missions?.team.members ?? []).map((m) => ({
+      id: m.id, name: m.name, type: m.type, pool: m.pool, available: Boolean(m.available), skills: m.skills, xp: missions.xp[m.id] || 0 })),
   });
   let pending = null;
   const push = () => {
@@ -52,6 +57,7 @@ export function createServer({ store, usage = new Usage(), tokens, config, demo 
   };
   store.on('change', push);
   usage.on('change', push);
+  missions?.on('change', push);
   const beat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000);
 
   const server = http.createServer(async (req, res) => {
@@ -67,7 +73,7 @@ export function createServer({ store, usage = new Usage(), tokens, config, demo 
       const cookie = /(?:^|;\s*)agent_dashboard=([^;]+)/.exec(req.headers.cookie || '')?.[1];
       const isAdmin = same(cookie, tokens.admin) || same(bearer, tokens.admin);
       // Some connector screens cannot send a header, so the token may sit in the path.
-      const inPath = /^\/(mcp|report)\/([\w-]+)$/.exec(p);
+      const inPath = /^\/(mcp|report|task|result)\/([\w-]+)$/.exec(p);
       if (inPath) p = `/${inPath[1]}`;
       const canReport = isAdmin || same(bearer, tokens.report) || (inPath && same(inPath[2], tokens.report));
 
@@ -75,18 +81,21 @@ export function createServer({ store, usage = new Usage(), tokens, config, demo 
       res.setHeader('referrer-policy', 'no-referrer');
       res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 
-      if (['/mcp', '/report', '/hook', '/usage'].includes(p)) {
+      if (['/mcp', '/report', '/hook', '/usage', '/task', '/result'].includes(p)) {
         if (!canReport) return send(401, { error: 'token required' });
         if (req.method !== 'POST') return send(405, { error: 'use POST' }, { allow: 'POST' });
         const body = await readJson(req);
         if (p === '/mcp') {
-          const out = handleMcp(body, store);
+          const out = handleMcp(body, store, missions?.team);
           return out ? send(200, out) : send(202, '');
         }
         if (p === '/usage') {
           usage.set(body?.pool, body?.windows, 'statusline');
           return send(200, { ok: true });
         }
+        if (p === '/task' && missions) return send(200, { task: missions.team.claim(body?.platform) });
+        if (p === '/result' && missions) { missions.team.submit(body || {}); return send(200, { ok: true }); }
+        if (p === '/task' || p === '/result') return send(404, { error: 'not found' });
         let report;
         if (p === '/hook') {
           const platform = url.searchParams.get('platform');
@@ -110,6 +119,13 @@ export function createServer({ store, usage = new Usage(), tokens, config, demo 
       }
       if (!p.startsWith('/api/')) return send(404, { error: 'not found' });
       if (!isAdmin) return send(401, { error: 'token required' });
+      // Cookies are shared by every port on localhost, and missions start
+      // programs, so another local page must not be able to post here.
+      if (req.method !== 'GET' && !same(bearer, tokens.admin)) {
+        let from = null;
+        try { from = new URL(req.headers.origin).host; } catch { /* missing or "null" */ }
+        if (from !== req.headers.host) return send(403, { error: 'wrong origin' });
+      }
 
       if (p === '/api/stream' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
@@ -126,9 +142,25 @@ export function createServer({ store, usage = new Usage(), tokens, config, demo 
         usage.set(body?.pool, body?.windows, 'manual');
         return send(200, { ok: true });
       }
+      if (p === '/api/missions' && req.method === 'POST' && missions) {
+        return send(200, { id: (await missions.create((await readJson(req)) || {})).id });
+      }
+      const ms = /^\/api\/missions\/([\w-]+)(?:\/(stop|revise))?$/.exec(p);
+      if (ms && missions) {
+        const m = missions.get(ms[1]);
+        if (!m) return send(404, { error: 'not found' });
+        if (!ms[2] && req.method === 'GET') return send(200, m);
+        if (ms[2] === 'stop' && req.method === 'POST') return send(200, { ok: missions.stop(m.id) });
+        if (ms[2] === 'revise' && req.method === 'POST') return send(200, { ok: missions.revise(m.id, (await readJson(req))?.note) });
+      }
       const act = /^\/api\/agents\/([^/]+)\/(ack|snooze)$/.exec(p);
       if (act && req.method === 'POST') {
         const id = decodeURIComponent(act[1]);
+        const a = store.get(id);
+        if (act[2] === 'ack' && a?.open && missions) {
+          if (a.platform === 'mission') missions.accept(id.slice('mission:'.length));
+          else if (a.open.kind === 'done') missions.award(a.platform, 5);
+        }
         const found = act[2] === 'ack' ? store.ack(id) : store.snooze(id, (await readJson(req))?.minutes);
         return found ? send(200, { ok: true }) : send(404, { error: 'not found' });
       }
@@ -154,7 +186,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const store = new Store({ file: demo ? null : path.join(DATA_DIR, 'state.json') });
   const usage = new Usage({ file: demo ? null : path.join(DATA_DIR, 'usage.json') });
   if (demo) seedDemo(store, usage);
-  const server = createServer({ store, usage, tokens, config, demo });
+  const work = path.join(DATA_DIR, 'missions');
+  const team = demo ? demoTeam() : new Team(buildMembers(config));
+  const missions = new Missions({ team, store, usage, dir: work, file: demo ? null : path.join(DATA_DIR, 'missions.json') });
+  const server = createServer({ store, usage, missions, tokens, config, demo });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `連接埠 ${config.port} 已被占用。儀表板可能已經在跑，或在 config.json 換一個 port。` : e);
     process.exit(1);
@@ -162,11 +197,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   server.listen(config.port, config.host, () => {
     if (!demo) {
       startProbes(config.probes, store);
+      const check = () => team.check().then(() => missions.emit('change'));
+      check();
+      setInterval(check, 5 * 60_000);
       if (config.expected.some((e) => ['codex', 'dot'].includes(e))) startCodexUsage(usage);
     }
     store.prune();
     setInterval(() => store.prune(), 3600_000);
     console.log(`\n${demo ? '【示範資料】' : ''}Agent 儀表板已啟動，用這個網址開啟：\n\n  http://localhost:${config.port}/?token=${tokens.admin}\n`);
   });
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { store.flush(); process.exit(0); });
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => {
+    // Give stopped agents a moment to go away, and their state one to be saved.
+    missions.stopAll();
+    setTimeout(() => { store.flush(); process.exit(0); }, missions.controllers.size ? 1500 : 0);
+  });
 }
