@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 儀表板</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <p id="banner" class="banner" role="status" hidden></p>
+  <header>
+    <div><h1 id="headline">載入中…</h1><p id="capacity"></p></div>
+    <div class="actions">
+      <button id="focus" type="button" aria-pressed="false">專注</button>
+      <button id="notify" type="button" aria-pressed="false">通知我</button>
+      <button id="open-setup" type="button">接上 agent</button>
+    </div>
+  </header>
+  <section id="focus-panel" class="focus-panel" hidden><h2 id="focus-left"></h2><p id="focus-count"></p></section>
+  <section id="now" class="now" aria-label="現在處理這件" hidden></section>
+  <section id="usage" class="usage" aria-label="剩餘用量"></section>
+  <div id="board">
+  <div class="tools">
+    <div id="filters" class="filters" role="group" aria-label="依平台篩選"></div>
+    <ul id="legend" class="legend" aria-label="時間軸圖例"></ul>
+  </div>
+  <div class="axis" aria-hidden="true"><div><span>12 小時前</span><span>6 小時前</span><span>現在</span></div></div>
+  <div id="groups"></div>
+  </div>
+</main>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+
+<dialog id="setup" aria-labelledby="setup-title">
+  <div class="dialog-head"><h2 id="setup-title">接上 agent</h2><button id="close-setup" type="button">關閉</button></div>
+  <section>
+    <h3>Claude Code、Codex</h3>
+    <p>在這個專案的資料夾執行一次，之後新開的 session 和 Claude 的剩餘用量會自動出現。</p>
+    <div class="snippet"><pre id="s-hooks">npm run hooks:install</pre><button type="button" data-copy="s-hooks">複製</button></div>
+  </section>
+  <section>
+    <h3>Claude Duet、ChatGPT Dot、Muse</h3>
+    <p id="public-note"></p>
+    <h4>方法一：自訂 MCP connector</h4>
+    <p>把這個網址加成自訂 connector，不需要登入。網址裡有只能回報狀態的 token，請當成密碼保管。</p>
+    <div class="snippet"><pre id="s-mcp"></pre><button type="button" data-copy="s-mcp">複製</button></div>
+    <p>再把這段話交給 agent，請它長期遵守：</p>
+    <div class="snippet"><pre id="s-mcp-prompt"></pre><button type="button" data-copy="s-mcp-prompt">複製</button></div>
+    <h4>方法二：直接用 HTTP 回報</h4>
+    <p>如果 agent 加不了自訂 connector，但能在自己的電腦上執行指令，改給它這段：</p>
+    <div class="snippet"><pre id="s-http-prompt"></pre><button type="button" data-copy="s-http-prompt">複製</button></div>
+  </section>
+  <section>
+    <h3>地端服務</h3>
+    <p>Ollama 和 LM Studio 的預設連接埠會自動偵測。其他服務加到 <code>config.json</code> 的 <code>probes</code>。探測只看得出服務有沒有開著，看不出是否正在工作。</p>
+  </section>
+</dialog>
+<dialog id="manual" aria-labelledby="manual-title">
+  <div class="dialog-head"><h2 id="manual-title">填寫用量</h2><button id="close-manual" type="button">取消</button></div>
+  <div class="fields">
+    <label>還剩多少（%）<input id="m-left" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>什麼時候重置（可不填）<input id="m-reset" type="datetime-local"></label>
+    <p id="m-error" role="alert"></p>
+    <button id="m-save" type="button" class="primary">儲存</button>
+  </div>
+</dialog>
+<script src="/app.js" type="module"></script>
+</body>
+</html>
